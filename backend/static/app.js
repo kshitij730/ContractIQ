@@ -47,17 +47,19 @@ function riskWhy(risk) {
   return "Clarify the wording and agree on a balanced, measurable obligation before signing.";
 }
 
+function negotiationAsk(risk) {
+  const category = String(risk.category || "Contract term");
+  const lower = category.toLowerCase();
+  if (lower.includes("payment")) return "Payment terms — Please set a clear payment due date and define how disputed invoices or deductions will be handled.";
+  if (lower.includes("termination")) return "Termination — Please add mutual 30-day notice for termination without cause, with a reasonable cure period for remediable breaches.";
+  if (lower.includes("liability")) return "Liability — Please agree a mutual liability cap proportionate to the contract value, with any exclusions stated clearly.";
+  if (lower.includes("intellectual") || lower === "ip") return "Intellectual property — Please confirm project deliverables transfer as agreed while pre-existing tools, templates, and know-how remain with their original owner.";
+  return `${category} — Please clarify this obligation and make the scope and remedy specific and balanced.`;
+}
+
 function negotiationDraft(risks) {
   if (!risks.length) return "No specific changes were generated from the current review. Confirm the commercial terms and scope before signing.";
-  const asks = [...new Set(risks.map((risk) => {
-    const category = String(risk.category || "Contract term");
-    const lower = category.toLowerCase();
-    if (lower.includes("payment")) return `Payment terms — Please change the payment window to Net 30 and clarify when the invoice period begins.`;
-    if (lower.includes("termination")) return `Termination — Please add mutual 30-day notice for termination without cause, with a reasonable cure period for remediable breaches.`;
-    if (lower.includes("liability")) return `Liability — Please agree a mutual liability cap proportionate to the contract value, with any exclusions stated clearly.`;
-    if (lower.includes("intellectual") || lower === "ip") return `Intellectual property — Please confirm project deliverables transfer as agreed while pre-existing tools, templates, and know-how remain with their original owner.`;
-    return `${category} — Please clarify this obligation and make the scope and remedy specific and balanced.`;
-  }))];
+  const asks = [...new Set(risks.map(negotiationAsk))];
   return `Subject: Proposed updates to the agreement\n\nDear [Client Name],\n\nThank you for sharing the agreement. I’m looking forward to working together. Could we discuss a few focused changes so the terms are clear and workable for both sides?\n\n${asks.map((ask) => `• ${ask}`).join("\n\n")}\n\nI’m happy to discuss wording that works for both parties.\n\nBest regards,\n[Your Name]`;
 }
 
@@ -73,8 +75,9 @@ async function api(path, options = {}, retried = false) {
   }
   if (!response.ok) {
     const detail = data.detail || data.message;
-    if (response.status === 404) throw new Error(detail || "This feature is not available on the connected API yet. Redeploy the Hugging Face Space from the latest GitHub commit, then refresh this page.");
-    throw new Error(detail || `The API request failed (${response.status}). Please try again.`);
+    const error = new Error(response.status === 404 ? (detail || "This feature is not available on the connected API yet. Redeploy the Hugging Face Space from the latest GitHub commit, then refresh this page.") : (detail || `The API request failed (${response.status}). Please try again.`));
+    error.status = response.status;
+    throw error;
   }
   return data;
 }
@@ -211,8 +214,32 @@ async function askQuestion() {
     await ensureSession();
     const answer = await api("/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question, analysis: currentAnalysis, user_explanation: currentAnalysis.user_expectations || $("#expectations").value }) });
     output.textContent = cleanPlainText(answer.answer || "The assistant returned an empty answer. Please try asking another way.");
-  } catch (error) { output.textContent = error.message; }
+  } catch (error) {
+    if (error.status === 404 || !Number.isInteger(error.status)) output.textContent = localFollowupAnswer(question, currentAnalysis);
+    else output.textContent = error.message;
+  }
   finally { button.disabled = false; }
+}
+
+function localFollowupAnswer(question, analysis) {
+  const risks = uniqueRisks(analysis.risks || []);
+  const q = question.toLowerCase();
+  const keywords = {
+    "payment terms": /payment|invoice|net\s*\d+|cash flow|fee|deduct/,
+    termination: /terminat|notice|cancel|end the agreement|exit/,
+    liability: /liabilit|indemn|damages|cap|lawsuit|sue/,
+    "intellectual property": /intellectual property|\bip\b|copyright|ownership|source code|tools|templates/,
+  };
+  const matches = risks.filter((risk) => {
+    const category = String(risk.category || "").toLowerCase();
+    const matcher = Object.entries(keywords).find(([name]) => category.includes(name));
+    return matcher && matcher[1].test(q);
+  });
+  const selected = matches.length ? matches.slice(0, 2) : risks.slice(0, 2);
+  const intro = "This answer uses the saved review because the live chat service is unavailable right now.";
+  if (!selected.length) return `${intro}\n\nThis review did not flag a specific concern. Check that the scope, payment, termination, and ownership terms match your priorities. For broader clause questions, sync the latest backend to Hugging Face.`;
+  const findings = selected.map((risk) => `${risk.category} (${risk.severity}): ${risk.finding}\nWhy it matters: ${riskWhy(risk)}\nSuggested change: ${negotiationAsk(risk)}`).join("\n\n");
+  return `${intro}\n\n${findings}\n\nFor detailed AI follow-ups and saved-clause retrieval, the Hugging Face Space needs the latest backend deployment.`;
 }
 
 $("#search-form").addEventListener("submit", async (event) => {

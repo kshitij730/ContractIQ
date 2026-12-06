@@ -296,7 +296,7 @@ Copy `backend/.env.example` to `backend/.env` when running from the `backend` di
 | Symptom | Check |
 | --- | --- |
 | `401 Unauthorized` | The browser automatically requests a fresh guest token. Check API availability if workspace startup continues to fail. |
-| Clause search or follow-up reports `404` | Vercel forwards API calls to the Hugging Face Space. Sync or redeploy the Space from this repository so its API includes the current `/api/v1/search`, `/api/v1/chat`, and guest-session routes. |
+| Clause search or follow-up reports `404` | Vercel forwards API calls to the Hugging Face Space. Sync or redeploy the Space from this repository so its API includes the current `/api/v1/search`, `/api/v1/chat`, and guest-session routes. Chat can give a limited answer from the open review while the chat endpoint is unavailable; saved-clause retrieval and full AI follow-ups require the updated Space. |
 | Text extraction fails | Confirm the file is PDF, PNG, JPG/JPEG, or TXT and under 15 MB. Scans need legible text and OCR model availability. |
 | Semantic matching is unavailable | Check that model dependencies installed successfully and the runtime can download model weights. Rule-based checks remain available. |
 | LLM output uses fallback text | Set a valid `GROQ_API_KEY`; fallback responses are expected without it. |
