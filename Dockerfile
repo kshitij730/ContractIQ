@@ -30,7 +30,8 @@ RUN pip install --no-cache-dir --user -r requirements.txt
 
 COPY --chown=user:user backend/app ./app
 COPY --chown=user:user backend/main.py ./main.py
-COPY --chown=user:user backend/static ./static
+COPY --chown=user:user frontend /frontend
 
 EXPOSE 7860
 CMD ["sh", "-c", "uvicorn main:app --host 0.0.0.0 --port ${PORT:-7860}"]
+

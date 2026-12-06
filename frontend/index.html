@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101b20">
+  <title>ContractIQ — Contract intelligence</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <script defer src="/static/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/"><span class="brand-icon">C</span><span>Contract<span class="accent">IQ</span></span></a>
+    <nav><a href="#review">New review</a><a href="#history">Review history</a><a href="#library">Clause search</a></nav>
+    <div class="workspace-badge"><span class="live-dot"></span><span id="user-label">Private workspace</span></div>
+  </header>
+  <main class="shell">
+    <section class="hero">
+      <div><p class="eyebrow">YOUR CONTRACT WORKSPACE</p><h1>Read the terms.<br><span class="accent">Know your position.</span></h1><p class="hero-copy">Turn complex agreements into clear risks, negotiation points, and a searchable record of every review.</p></div>
+      <aside class="hero-card"><div class="orb">CIQ</div><p class="eyebrow">CONTRACT CHANGE RADAR</p><h2>See what changed between reviews.</h2><p class="muted">Compare saved contracts to spot new and resolved risks.</p></aside>
+    </section>
+    <div class="workspace-layout">
+      <aside class="history-rail panel" id="history">
+        <div class="section-heading"><div><p class="eyebrow">YOUR WORKSPACE</p><h2>Review history</h2></div><span class="library-count" id="history-count">0</span></div>
+        <label class="sr-only" for="history-filter">Filter saved reviews</label>
+        <input id="history-filter" class="history-filter" type="search" placeholder="Find a saved contract…">
+        <div id="history-list" class="history-list"><div class="empty-state compact"><span>◷</span><p>Your completed reviews will be saved here.</p></div></div>
+        <div class="compare-dock"><p id="compare-hint">Select two reviews to compare them.</p><button id="compare-button" class="button button-secondary full-width" type="button" disabled>Compare selected reviews</button></div>
+      </aside>
+      <div class="workspace-main">
+        <div class="workspace-grid">
+          <section id="review" class="panel review-panel">
+            <div class="section-heading"><div><p class="eyebrow">01 / REVIEW</p><h2>Start a contract review</h2></div><span class="step-pill">PDF · image · TXT</span></div>
+            <form id="review-form">
+              <label class="dropzone" for="contract-file"><input id="contract-file" type="file" accept=".pdf,.png,.jpg,.jpeg,.txt" required><span class="upload-mark">↑</span><strong id="file-label">Choose a file or drop it here</strong><small>Up to 15 MB · PDF, JPG, PNG or TXT</small></label>
+              <p id="file-status" class="upload-status" aria-live="polite"></p>
+              <label class="field-label" for="expectations">What matters most to you?</label>
+              <textarea id="expectations" rows="4" placeholder="For example: payment within 30 days, ownership of my existing tools, and 30 days’ notice to terminate." required></textarea>
+              <button id="analyze-button" class="button button-primary full-width" type="submit">Analyze contract <span>→</span></button>
+              <p id="review-status" class="status" aria-live="polite"></p>
+            </form>
+          </section>
+          <section class="panel library-panel" id="library">
+            <div class="section-heading"><div><p class="eyebrow">02 / SEARCH</p><h2>Clause search</h2></div><span class="step-pill">YOUR LIBRARY</span></div>
+            <p class="muted">Find related terms and recommendations from your saved reviews.</p>
+            <form id="search-form" class="search-form"><input id="search-query" placeholder="Try “late payment” or “termination”" minlength="2" required><button class="button button-dark" type="submit">Search</button></form>
+            <div id="search-results" class="search-results"><div class="empty-state compact"><span>⌕</span><p>Search saved clauses or compare two contracts from your history.</p></div></div>
+            <div class="library-footer"><span class="dot"></span> Private to this browser workspace</div>
+          </section>
+        </div>
+        <section id="compare-results" class="compare-results hidden" aria-live="polite"></section>
+        <section id="results" class="results hidden" aria-live="polite"></section>
+      </div>
+    </div>
+    <section class="bottom-note"><span>ContractIQ</span><p>AI-assisted contract review for early decision support. For high-stakes matters, consult a qualified lawyer.</p><a href="https://github.com/kshitij730/ContractIQ" target="_blank" rel="noreferrer">View source ↗</a></section>
+  </main>
+  <div id="toast" class="toast" role="status"></div>
+</body>
+</html>
+
+

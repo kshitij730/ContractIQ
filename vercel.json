@@ -3,7 +3,7 @@
   "framework": null,
   "installCommand": null,
   "buildCommand": null,
-  "outputDirectory": "backend/static",
+  "outputDirectory": "frontend",
   "rewrites": [
     {
       "source": "/static/:path*",
@@ -15,3 +15,4 @@
     }
   ]
 }
+

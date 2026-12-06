@@ -94,7 +94,7 @@ When `GROQ_API_KEY` is configured, ContractIQ uses Groq to generate explanations
 | Optional language model | Groq API | Generate explanations, verdicts, debate, chat, and negotiation drafts |
 | Deployment | Docker, Hugging Face Spaces | Reproducible local container and hosted Docker Space |
 
-The frontend is served by FastAPI from `backend/static`. It has no React, Next.js, Node.js, or frontend compilation step.
+The frontend lives independently in `frontend/` as plain HTML, CSS, and JavaScript. FastAPI serves these files locally and in the Docker Space. There is no React, Next.js, Node.js, or frontend compilation step.
 
 The review history is scoped to the private guest workspace. Select two saved reviews in the left history rail and choose **Compare selected reviews** to open Contract Change Radar. It compares risk categories and score snapshots stored with each analysis; it does not compare the source documents word for word.
 
@@ -106,6 +106,10 @@ ContractIQ/
 ├── docker-compose.yml               # Local container and persistent SQLite volume
 ├── vercel.json                      # Static frontend output and Hugging Face API proxy
 ├── README.md                        # This guide and Hugging Face Space metadata
+├── frontend/                        # Standalone static web application
+│   ├── index.html                    # Single-page application markup
+│   ├── styles.css                    # Responsive interface styles
+│   └── app.js                        # Browser behavior and API calls
 └── backend/
     ├── app/
     │   ├── api/endpoints/
@@ -120,14 +124,9 @@ ContractIQ/
     │   │   ├── ml_service.py          # Sentence-transformer risk matching
     │   │   ├── llm.py                 # Groq prompts and local fallbacks
     │   │   └── report_generator.py    # PDF report creation
-    │   ├── static/
-    │   │   ├── index.html             # Single-page application markup
-    │   │   ├── styles.css             # Responsive interface styles
-    │   │   └── app.js                 # Browser behavior and API calls
     │   ├── main.py                   # FastAPI application and static page
     │   ├── requirements.txt          # Python dependencies
     │   └── .env.example              # Local configuration example
-    └── Dockerfile                    # Backend-only image for existing Space setups
 ```
 
 ## Run locally
@@ -179,15 +178,33 @@ Open [http://localhost:8000](http://localhost:8000). Stop the container with `do
 
 ## Deploy the frontend on Vercel
 
-The frontend is static HTML, CSS, and JavaScript in `backend/static`. The root `vercel.json` disables Next.js framework detection and build/install commands, then publishes that directory directly. It also rewrites `/static/*` asset requests to the files in the output directory and proxies `/api/*` requests to the Hugging Face backend. No React or Node build is required.
+The frontend is static HTML, CSS, and JavaScript in `frontend/`. The root `vercel.json` disables Next.js framework detection and build/install commands, then publishes that directory directly. It also rewrites `/static/*` asset requests to the files in the output directory and proxies `/api/*` requests to the Hugging Face backend. No React or Node build is required.
 
 Connect this GitHub repository to Vercel with the repository root as the project root, then redeploy. The Vercel project should use the committed `vercel.json`; no custom build command or environment variable is needed. The browser calls `/api/v1`, and the Vercel rewrite forwards that request to the Hugging Face Space.
 
 ## Deploy on Hugging Face Spaces
 
-The API is hosted at [kshitij230-contract-iq-api.hf.space](https://kshitij230-contract-iq-api.hf.space). The repository README contains Docker Space metadata, and the root Dockerfile listens on port `7860`, the Hugging Face Docker Space default. The Space serves the same frontend directly when opened outside the Vercel app.
+The API is hosted at [kshitij230-contract-iq-api.hf.space](https://kshitij230-contract-iq-api.hf.space). The repository README contains Docker Space metadata, and the root Dockerfile builds `backend/` and `frontend/` into one container on port `7860`, the Hugging Face Docker Space default. The Space serves the same frontend directly when opened outside the Vercel app.
 
-To deploy this repository version:
+### Push this GitHub project to the existing Space
+
+GitHub and Hugging Face Spaces are separate Git repositories. Pushing to GitHub does not update the Space automatically. Create a Hugging Face access token with **write** permission, then run these commands from the repository root. When Git asks for credentials, use your Hugging Face username and paste the access token as the password:
+
+```powershell
+git remote add huggingface https://huggingface.co/spaces/kshitij230/contract-iq-api
+git push huggingface main
+```
+
+If the `huggingface` remote already exists, update its URL instead of adding it again:
+
+```powershell
+git remote set-url huggingface https://huggingface.co/spaces/kshitij230/contract-iq-api
+git push huggingface main
+```
+
+The Space will rebuild from the root `Dockerfile`. Check the Space **Build logs** for errors, then verify `/health`, `/openapi.json`, and that `/api/v1/chat` appears among the API routes. Set `SECRET_KEY` and optionally `GROQ_API_KEY` in the Space's **Settings → Variables and secrets**. To retain saved reviews, attach persistent storage at `/data` and set `DATABASE_URL=sqlite:////data/contractiq.db` and `UPLOAD_FOLDER=/data/uploads`.
+
+### New Space setup
 
 1. Create a Hugging Face **Docker Space** or sync the repository to the existing Space repository.
 2. Set the Space secret `SECRET_KEY` to a long, random value.
@@ -201,7 +218,7 @@ To deploy this repository version:
 
 The regular Space filesystem is temporary. Without a mounted Storage Bucket or external database, SQLite data can be lost when the Space restarts. See the [Hugging Face Docker Spaces guide](https://huggingface.co/docs/hub/en/spaces-sdks-docker) for port and storage details.
 
-Pushing to GitHub does not update the Hugging Face Space unless repository synchronization is configured. If the Space uses a separate repository, sync the commit there to deploy it.
+After changing the backend, push the GitHub commit to the Hugging Face remote using the instructions above, or rely on explicitly configured repository synchronization.
 
 ## Database, search, and retrieval
 
@@ -306,4 +323,5 @@ Copy `backend/.env.example` to `backend/.env` when running from the `backend` di
 ## Author
 
 Built by [Kshitij Sharma](https://github.com/kshitij730).
+
 

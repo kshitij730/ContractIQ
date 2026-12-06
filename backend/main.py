@@ -52,7 +52,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 
 app.include_router(auth.router, prefix=f"{settings.API_V1_STR}/auth", tags=["auth"])
 app.include_router(analysis.router, prefix=settings.API_V1_STR, tags=["analysis"])
-STATIC_DIR = Path(__file__).parent / "static"
+STATIC_DIR = Path(__file__).resolve().parent.parent / "frontend"
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
@@ -64,3 +64,4 @@ async def root():
 @app.get("/health")
 async def health_check():
     return {"status": "healthy", "service": settings.PROJECT_NAME}
+
