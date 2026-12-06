@@ -277,7 +277,7 @@ Copy `backend/.env.example` to `backend/.env` when running from the `backend` di
 - Uploaded files are temporary and deleted after analysis. Extracted contract text, analysis JSON, and clause chunks are stored for review history and search.
 - When `GROQ_API_KEY` is configured, contract content and analysis context are sent to the Groq API for generated responses. Review the provider's terms before using confidential documents.
 - Without a Groq key, the application uses local fallback responses. The semantic risk model may download weights on first start; OCR models may download when scans are processed.
-- SQLite suits a small, single-instance demonstration. Hugging Face Spaces without mounted storage use an ephemeral filesystem. For higher concurrency or multiple service instances, use a managed database and shared object storage.
+- SQLite suits a small, single-instance demonstration. Render's default container filesystem is ephemeral. For durable history, higher concurrency, or multiple service instances, use a persistent disk or managed database and shared object storage.
 - Risk scores, dispute probabilities, financial estimates, generated legal analysis, and negotiation suggestions are not calibrated legal conclusions. Verify important findings with a qualified lawyer.
 - New tables are initialized from SQLAlchemy models at startup. If a later release changes existing table columns, add and run a database migration.
 
@@ -296,4 +296,5 @@ Copy `backend/.env.example` to `backend/.env` when running from the `backend` di
 ## Author
 
 Built by [Kshitij Sharma](https://github.com/kshitij730).
+
 
