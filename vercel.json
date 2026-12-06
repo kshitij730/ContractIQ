@@ -11,8 +11,7 @@
     },
     {
       "source": "/api/:path*",
-      "destination": "https://kshitij230-contract-iq-api.hf.space/api/:path*"
+      "destination": "https://contractiq-api.onrender.com/api/:path*"
     }
   ]
 }
-
