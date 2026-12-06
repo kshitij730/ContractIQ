@@ -105,6 +105,7 @@ async def analyze_contract(
             memory_insights=[MemoryInsightItem(**item) for item in memory_insights],
             outcome_simulation=OutcomeSimulationItem(**outcome_simulation),
             contract_summary=risk_data["contract_summary"],
+            user_expectations=user_explanation,
             explanation=explanation,
             negotiation_email=negotiation_email,
         )
@@ -218,3 +219,4 @@ async def download_report(
         media_type="application/pdf",
         filename=Path(pdf_path).name,
     )
+

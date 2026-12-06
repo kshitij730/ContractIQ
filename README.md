@@ -48,13 +48,16 @@ short_description: Contract review with private clause search
 - Keep each browser's reviews separate. The browser stores a guest workspace ID and renews its access token automatically.
 - Save each review, extracted text, structured analysis, and clause chunks in SQLite.
 - Browse, reopen, and delete saved reviews in the current browser's workspace.
+- Use the searchable review-history rail to return to a complete earlier analysis, including its saved deal priorities.
+- Compare any two saved reviews with Contract Change Radar to see score movement and newly flagged, cleared, and continuing risk categories.
+- Copy a focused negotiation email draft built from the distinct risk categories in the review.
 - Search saved clauses by words or phrases and review related drafting suggestions.
 - Ask follow-up questions about the current analysis and retrieve related clauses from the user's saved library.
 - Download a PDF report.
 
 ### Structured analysis
 
-The API can also return legal verdicts, causal risk chains, a two-sided clause debate, saved-clause comparisons, and best/likely/worst outcome scenarios. The browser interface presents the main findings, explanation, saved-clause context, scenarios, chat, and report export.
+The API can also return legal verdicts, causal risk chains, a two-sided clause debate, saved-clause comparisons, and best/likely/worst outcome scenarios. The browser workspace puts review history beside a structured assessment, clause findings, a de-duplicated negotiation draft, saved-clause context, scenarios, chat, and report export.
 
 ## How a review works
 
@@ -82,7 +85,7 @@ When `GROQ_API_KEY` is configured, ContractIQ uses Groq to generate explanations
 
 | Area | Technology | Role |
 | --- | --- | --- |
-| Browser UI | HTML, CSS, vanilla JavaScript | Upload, guest workspace, saved reviews, search, results, and chat |
+| Browser UI | HTML, CSS, vanilla JavaScript | Upload, guest workspace, searchable history, review comparison, clause search, results, and chat |
 | API | FastAPI, Uvicorn, Pydantic | Guest sessions, analysis, search, reports, and health check |
 | Persistence | SQLAlchemy, SQLite | Guest workspaces, contract records, analysis JSON, and clause chunks |
 | Retrieval | BM25 lexical ranking | Search and retrieve saved clauses for a guest workspace |
@@ -92,6 +95,8 @@ When `GROQ_API_KEY` is configured, ContractIQ uses Groq to generate explanations
 | Deployment | Docker, Hugging Face Spaces | Reproducible local container and hosted Docker Space |
 
 The frontend is served by FastAPI from `backend/static`. It has no React, Next.js, Node.js, or frontend compilation step.
+
+The review history is scoped to the private guest workspace. Select two saved reviews in the left history rail and choose **Compare selected reviews** to open Contract Change Radar. It compares risk categories and score snapshots stored with each analysis; it does not compare the source documents word for word.
 
 ## Project structure
 
@@ -205,7 +210,7 @@ Pushing to GitHub does not update the Hugging Face Space unless repository synch
 SQLite stores:
 
 - **Guest workspaces:** generated workspace identity and creation time. No email, password, or account setup is collected.
-- **Contract records:** owner, uploaded filename, score, summary, extracted contract text, structured analysis, and creation time.
+- **Contract records:** owner, uploaded filename, score, summary, extracted contract text, structured analysis (including the user's deal priorities), and creation time.
 - **Clause chunks:** owner, contract, clause type, text, severity, and recommendation.
 
 Each review and its chunks are scoped to the automatically created guest workspace. The browser stores a guest ID in local storage and uses it to reopen the same workspace on later visits. Deleting a review also removes its clause chunks. Clearing browser site data loses the guest ID; there is no account-based recovery or cross-device sync.
@@ -252,7 +257,7 @@ curl -X POST http://localhost:8000/api/v1/analyze \
   -F "user_explanation=I expect payment within 30 days and 30 days notice for termination."
 ```
 
-The response contains an `analysis` object with a score, risks, explanations, recommendations, clause insights, and outcome scenarios. The response models are defined in `backend/app/schemas.py`.
+The response contains an `analysis` object with a score, consolidated risk findings, the priorities entered for the review, explanations, recommendations, clause insights, and outcome scenarios. Repeated detections of the same issue are collapsed before scoring. The browser uses the consolidated findings to display one negotiation request per risk category. The response models are defined in `backend/app/schemas.py`.
 
 ### Search saved clauses
 

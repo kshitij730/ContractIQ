@@ -69,6 +69,7 @@ class AnalysisResult(BaseModel):
     memory_insights: List[MemoryInsightItem] = Field(default_factory=list)
     outcome_simulation: Optional[OutcomeSimulationItem] = None
     contract_summary: str
+    user_expectations: Optional[str] = None
     explanation: Optional[str] = None
     negotiation_email: Optional[str] = None
 

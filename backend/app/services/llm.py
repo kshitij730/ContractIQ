@@ -1,8 +1,9 @@
-﻿import json
+import json
 import re
 
 from groq import Groq
 from app.core.config import settings
+from app.services.logic import consolidate_risks
 
 class LLMService:
     def __init__(self):
@@ -17,6 +18,7 @@ class LLMService:
             print("GROQ_API_KEY not set. Using local fallback responses.")
 
     def generate_explanation(self, risk_data: dict, user_explanation: str) -> str:
+        risk_data = {**risk_data, "risks": consolidate_risks(risk_data.get("risks", []), one_per_category=True)}
         if not self.client:
             return self._generate_mock_explanation(risk_data, user_explanation)
 
@@ -36,7 +38,7 @@ Task: Explain the discrepancies between what the user expected and what the cont
 3. Why these clauses are problematic
 4. Real-world implications
 
-Be direct, helpful, and avoid legalese. Use a conversational tone."""
+Be direct, helpful, and avoid legalese. Use a conversational tone. Keep the assessment under 120 words. Do not produce a numbered list, repeat a finding, invent facts, or assign a generic explanation to the wrong clause. Mention each distinct issue once and recommend a concrete next step."""
 
             chat_completion = self.client.chat.completions.create(
                 messages=[
@@ -53,6 +55,7 @@ Be direct, helpful, and avoid legalese. Use a conversational tone."""
             return self._generate_mock_explanation(risk_data, user_explanation)
 
     def generate_negotiation_email(self, risk_data: dict) -> str:
+        risk_data = {**risk_data, "risks": consolidate_risks(risk_data.get("risks", []), one_per_category=True)}
         if not self.client:
             return self._generate_mock_email(risk_data)
 
@@ -61,6 +64,8 @@ Be direct, helpful, and avoid legalese. Use a conversational tone."""
 
 Safety Score: {risk_data['score']}/100
 Risks: {risk_data['risks']}
+
+Write one concise request per distinct issue. Never repeat an issue or proposal, and do not invent contract details. If two findings call for the same fix, combine them. Avoid numbered lists and markdown. Keep the email under 250 words.
 
 The email should:
 1. Be polite and professional
@@ -589,7 +594,7 @@ Give a direct, practical answer in plain English. Stay grounded in the analysis 
         return []
 
     def _generate_mock_explanation(self, risk_data: dict, user_explanation: str) -> str:
-        risks = risk_data.get("risks", [])
+        risks = consolidate_risks(risk_data.get("risks", []), one_per_category=True)
         score = risk_data.get("score", 0)
         explanation = f"Based on the contract text and your expectation, I found {len(risks)} concern(s).\n\n"
 
@@ -600,20 +605,11 @@ Give a direct, practical answer in plain English. Stay grounded in the analysis 
         else:
             explanation += "**Generally fair contract**\n\nThe contract looks relatively balanced, with a few points worth reviewing.\n\n"
 
-        for i, risk in enumerate(risks, 1):
-            category = risk.get("category", "Unknown")
-            finding = risk.get("finding", "")
-            severity = risk.get("severity", "Unknown")
-            explanation += f"**{i}. {category}** ({severity})\n{finding}\n\n"
-
-            if "payment" in category.lower():
-                explanation += "Why this matters: long payment windows can hurt cash flow and leave you financing the project.\n\n"
-            elif "termination" in category.lower():
-                explanation += "Why this matters: weak notice protection can cause sudden income loss or unfinished transition work.\n\n"
-            elif "liability" in category.lower():
-                explanation += "Why this matters: uncapped liability can expose personal or business assets beyond the contract value.\n\n"
-            elif "intellectual property" in category.lower() or "ip" in category.lower():
-                explanation += "Why this matters: broad IP transfer language can limit reuse of your own tools, templates, or know-how.\n\n"
+        highlights = [f"{risk.get('category', 'Contract')}: {risk.get('finding', '').strip()}" for risk in risks[:3]]
+        if highlights:
+            explanation += "Priority points: " + " ".join(highlights) + "\n\n"
+        if user_explanation.strip():
+            explanation += f"Your stated priority: {user_explanation.strip()[:300]}\n\n"
 
         explanation += "**Bottom line:** "
         if score < 50:
@@ -626,7 +622,7 @@ Give a direct, practical answer in plain English. Stay grounded in the analysis 
         return explanation
 
     def _generate_mock_email(self, risk_data: dict) -> str:
-        risks = risk_data.get("risks", [])
+        risks = consolidate_risks(risk_data.get("risks", []), one_per_category=True)
         email = """Subject: Contract Review - Proposed Amendments
 
 Dear [Client Name],
@@ -820,3 +816,4 @@ Best regards,
         return answer
 
 llm_service = LLMService()
+

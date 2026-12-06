@@ -3,10 +3,48 @@ const TOKEN_KEY = "contractiq_token";
 const GUEST_KEY = "contractiq_guest_id";
 let token = localStorage.getItem(TOKEN_KEY) || "";
 let currentAnalysis = null;
+let historyItems = [];
+const comparisonSelection = new Set();
 
 const $ = (selector) => document.querySelector(selector);
 const escapeHtml = (value = "") => String(value).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" })[char]);
 const headers = () => token ? { Authorization: `Bearer ${token}` } : {};
+
+function uniqueRisks(risks = []) {
+  const ranked = { critical: 5, severe: 4, high: 3, medium: 2, low: 1 };
+  const unique = new Map();
+  risks.forEach((risk) => {
+    const key = String(risk.category || "Contract").trim().toLowerCase();
+    const previous = unique.get(key);
+    if (!previous || (ranked[String(risk.severity).toLowerCase()] || 0) > (ranked[String(previous.severity).toLowerCase()] || 0)) unique.set(key, risk);
+  });
+  return [...unique.values()];
+}
+
+function riskWhy(risk) {
+  const category = String(risk.category || "").toLowerCase();
+  const finding = String(risk.finding || "").toLowerCase();
+  if (category.includes("payment")) return "A long payment window can strain cash flow while you deliver the work.";
+  if (category.includes("termination")) return "A short or one-sided notice period can abruptly end work and income.";
+  if (category.includes("liability") && /client|customer|counterparty/.test(finding)) return "A low cap on the client's liability may limit what you can recover if the client breaches the agreement.";
+  if (category.includes("liability")) return "Uncapped exposure can exceed the fees earned under the contract.";
+  if (category.includes("intellectual") || category === "ip") return "Broad ownership wording can transfer tools or materials you already had before this project.";
+  return "Clarify the wording and agree on a balanced, measurable obligation before signing.";
+}
+
+function negotiationDraft(risks) {
+  if (!risks.length) return "No specific changes were generated from the current review. Confirm the commercial terms and scope before signing.";
+  const asks = risks.map((risk) => {
+    const category = String(risk.category || "Contract term");
+    const lower = category.toLowerCase();
+    if (lower.includes("payment")) return `Payment terms — Please change the payment window to Net 30 and clarify when the invoice period begins.`;
+    if (lower.includes("termination")) return `Termination — Please add mutual 30-day notice for termination without cause, with a reasonable cure period for remediable breaches.`;
+    if (lower.includes("liability")) return `Liability — Please agree a mutual liability cap proportionate to the contract value, with any exclusions stated clearly.`;
+    if (lower.includes("intellectual") || lower === "ip") return `Intellectual property — Please confirm project deliverables transfer as agreed while pre-existing tools, templates, and know-how remain with their original owner.`;
+    return `${category} — Please clarify this obligation and make the scope and remedy specific and balanced.`;
+  });
+  return `Subject: Proposed updates to the agreement\n\nDear [Client Name],\n\nThank you for sharing the agreement. I’m looking forward to working together. Could we discuss a few focused changes so the terms are clear and workable for both sides?\n\n${asks.map((ask) => `• ${ask}`).join("\n\n")}\n\nI’m happy to discuss wording that works for both parties.\n\nBest regards,\n[Your Name]`;
+}
 
 async function api(path, options = {}) {
   const response = await fetch(`${API}${path}`, { ...options, headers: { ...headers(), ...(options.headers || {}) } });
@@ -31,8 +69,11 @@ function setSession(user) {
 
 async function refreshCount() {
   if (!token) { $("#history-count").textContent = "Loading…"; return; }
-  try { const items = await api("/history"); $("#history-count").textContent = `${items.length} saved`; }
-  catch { $("#history-count").textContent = "0 saved"; }
+  try {
+    historyItems = await api("/history");
+    $("#history-count").textContent = `${historyItems.length}`;
+    renderHistoryList();
+  } catch { $("#history-count").textContent = "0"; }
 }
 
 async function createGuestSession() {
@@ -85,8 +126,8 @@ $("#review-form").addEventListener("submit", async (event) => {
   const body = new FormData(); body.append("file", file); body.append("user_explanation", $("#expectations").value.trim());
   try {
     const data = await api("/analyze", { method: "POST", body });
-    currentAnalysis = data.analysis;
-    renderAnalysis(data.analysis, file.name);
+    currentAnalysis = { ...data.analysis, risks: uniqueRisks(data.analysis.risks || []) };
+    renderAnalysis(currentAnalysis, file.name);
     await refreshCount();
     $("#results").scrollIntoView({ behavior: "smooth", block: "start" });
     $("#file-status").textContent = `✓ ${file.name} uploaded and review saved`;
@@ -98,21 +139,27 @@ $("#review-form").addEventListener("submit", async (event) => {
 
 function renderAnalysis(analysis, filename) {
   const result = $("#results"); result.classList.remove("hidden");
-  const risks = analysis.risks || [];
+  const risks = uniqueRisks(analysis.risks || []);
+  const topRisk = risks[0];
   const memories = analysis.memory_insights || [];
   const scenarios = analysis.outcome_simulation?.scenarios || [];
+  const score = Number(analysis.score) || 0;
+  const assessment = risks.length
+    ? `${risks.length} distinct concern${risks.length === 1 ? "" : "s"} found. Start with ${topRisk.category.toLowerCase()} (${topRisk.severity.toLowerCase()}); then work through the remaining points below.`
+    : "No major risks were identified by the current checks. Confirm the scope, payment, termination, and ownership terms still match your expectations.";
   result.innerHTML = `
-    <div class="result-header"><div><p class="eyebrow">REVIEW COMPLETE · ${escapeHtml(filename)}</p><h2>${escapeHtml(analysis.outcome_simulation?.go_no_go_recommendation || "Contract review")}</h2><p>${escapeHtml(analysis.contract_summary || "Your contract review is ready.")}</p></div><div><span class="score">${Number(analysis.score) || 0}</span><small class="muted"> / 100</small></div></div>
+    <div class="result-header"><div><p class="eyebrow">REVIEW COMPLETE · ${escapeHtml(filename)}</p><h2>${escapeHtml(analysis.outcome_simulation?.go_no_go_recommendation || "Your contract review")}</h2><p>${escapeHtml(analysis.contract_summary || "Your contract review is ready.")}</p></div><div class="score-wrap"><span class="score">${score}</span><small class="muted"> / 100</small><small class="score-caption">Contract score</small></div></div>
     <div class="result-grid">
-      <article class="result-card"><h3>Risk findings <span class="muted">· ${risks.length}</span></h3>${risks.length ? risks.map((risk) => `<div class="risk"><strong>${escapeHtml(risk.category)} <span class="severity ${escapeHtml(String(risk.severity).toLowerCase())}">${escapeHtml(risk.severity)}</span></strong><p>${escapeHtml(risk.finding)}</p><p><b>Expectation:</b> ${escapeHtml(risk.expectation_check)}</p></div>`).join("") : '<p>No major risks were identified in this review.</p>'}</article>
-      <article class="result-card"><h3>Assessment & next step</h3><p>${escapeHtml(analysis.explanation || "Review the findings and confirm the contract matches your priorities.")}</p><p><b>Highest priority:</b> ${escapeHtml(analysis.outcome_simulation?.highest_priority_clause_to_fix || "Review the flagged clauses.")}</p><div class="result-actions"><button id="report-button" class="button button-secondary">Download report</button><button id="new-review" class="button button-primary">New review</button></div></article>
-      <article class="result-card"><h3>Similar clauses from your library</h3>${memories.length ? memories.map((item) => `<div class="risk"><strong>${escapeHtml(item.clause_type || "Related clause")} <span class="severity">${Number(item.similar_clauses_found ?? item.similar_cases_found) || 0} matches</span></strong><p>${escapeHtml(item.precedent_summary)}</p><p><b>Suggested change:</b> ${escapeHtml(item.recommended_modification)}</p></div>`).join("") : '<p>No similar clauses in your saved library yet. Future reviews will build this private memory.</p>'}</article>
-      <article class="result-card"><h3>Outcome scenarios</h3>${scenarios.length ? scenarios.map((item) => `<div class="risk"><strong>${escapeHtml(item.scenario)} case <span class="severity">${Math.round((Number(item.dispute_probability) || 0) * 100)}% dispute chance</span></strong><p>${escapeHtml(item.key_trigger)} Prevention: ${escapeHtml(item.prevention)}</p></div>`).join("") : '<p>Scenario analysis is unavailable for this review.</p>'}</article>
-      <article class="result-card"><h3>Ask about this contract</h3><p id="chat-answer" class="chat-answer">Ask a follow-up using your saved review and related clauses.</p><div class="chat-row"><input id="chat-question" placeholder="What should I negotiate first?" maxlength="600"><button id="chat-send" class="button button-dark">Ask</button></div></article>
-      <article class="result-card"><h3>Negotiation draft</h3><p>${escapeHtml(analysis.negotiation_email || "No negotiation draft was generated.")}</p></article>
+      <article class="result-card assessment-card"><div class="card-heading"><div><p class="eyebrow">ASSESSMENT</p><h3>What needs attention</h3></div><span class="tag">${risks.length} distinct issue${risks.length === 1 ? "" : "s"}</span></div><p class="assessment-summary">${escapeHtml(assessment)}</p>${analysis.user_expectations ? `<p class="expectation-note"><b>Your priorities:</b> ${escapeHtml(analysis.user_expectations)}</p>` : ""}<div class="result-actions"><button id="report-button" class="button button-secondary">Download report</button><button id="new-review" class="button button-primary">Review another</button></div></article>
+      <article class="result-card risk-card"><div class="card-heading"><div><p class="eyebrow">CLAUSE REVIEW</p><h3>Findings and why they matter</h3></div></div>${risks.length ? risks.map((risk) => `<div class="risk"><div class="risk-title"><strong>${escapeHtml(risk.category)}</strong><span class="severity ${escapeHtml(String(risk.severity).toLowerCase())}">${escapeHtml(risk.severity)}</span></div><p>${escapeHtml(risk.finding)}</p><p class="why-matters"><b>Why it matters:</b> ${escapeHtml(riskWhy(risk))}</p>${risk.expectation_check ? `<small>Priority match: ${escapeHtml(risk.expectation_check)}</small>` : ""}</div>`).join("") : '<p>No major risks were identified by the current checks.</p>'}</article>
+      <article class="result-card negotiation-card"><div class="card-heading"><div><p class="eyebrow">READY TO ADAPT</p><h3>Negotiation draft</h3></div><button id="copy-draft" class="text-button" type="button">Copy draft</button></div><div id="negotiation-copy" class="negotiation-copy">${escapeHtml(negotiationDraft(risks))}</div></article>
+      <article class="result-card insight-card"><div class="card-heading"><div><p class="eyebrow">YOUR CLAUSE MEMORY</p><h3>Related saved clauses</h3></div></div>${memories.length ? memories.map((item) => `<div class="risk"><strong>${escapeHtml(item.clause_type || "Related clause")} <span class="severity">${Number(item.similar_clauses_found ?? item.similar_cases_found) || 0} matches</span></strong><p>${escapeHtml(item.precedent_summary)}</p><p><b>Suggested change:</b> ${escapeHtml(item.recommended_modification)}</p></div>`).join("") : '<p>No similar clauses in your saved reviews yet. New reviews will build this private clause memory.</p>'}</article>
+      <article class="result-card scenario-card"><div class="card-heading"><div><p class="eyebrow">LOOK AHEAD</p><h3>Outcome scenarios</h3></div></div>${scenarios.length ? scenarios.map((item) => `<div class="risk"><strong>${escapeHtml(item.scenario)} case <span class="severity">${Math.round((Number(item.dispute_probability) || 0) * 100)}% estimated chance</span></strong><p>${escapeHtml(item.key_trigger)} Prevention: ${escapeHtml(item.prevention)}</p></div>`).join("") : '<p>Scenario analysis is unavailable for this review.</p>'}</article>
+      <article class="result-card chat-card"><div class="card-heading"><div><p class="eyebrow">ASK A FOLLOW-UP</p><h3>Explore this contract</h3></div></div><p id="chat-answer" class="chat-answer">Ask a question about this review or related clauses in your library.</p><div class="chat-row"><input id="chat-question" placeholder="What should I negotiate first?" maxlength="600"><button id="chat-send" class="button button-dark">Ask</button></div></article>
     </div>`;
-  $("#new-review").addEventListener("click", () => { result.classList.add("hidden"); $("#review").scrollIntoView({ behavior: "smooth" }); });
+  $("#new-review").addEventListener("click", () => { $("#review-form").reset(); $("#file-label").textContent = "Choose a file or drop it here"; $("#file-status").textContent = ""; result.classList.add("hidden"); $("#review").scrollIntoView({ behavior: "smooth" }); });
   $("#report-button").addEventListener("click", downloadReport);
+  $("#copy-draft").addEventListener("click", async () => { try { await navigator.clipboard.writeText(negotiationDraft(risks)); toast("Negotiation draft copied."); } catch { toast("Could not copy the draft in this browser."); } });
   $("#chat-send").addEventListener("click", askQuestion);
   $("#chat-question").addEventListener("keydown", (event) => { if (event.key === "Enter") askQuestion(); });
 }
@@ -147,25 +194,73 @@ $("#search-form").addEventListener("submit", async (event) => {
   } catch (error) { results.innerHTML = `<div class="empty-state"><p>${escapeHtml(error.message)}</p></div>`; }
 });
 
-async function showHistory() {
-  $("#library").scrollIntoView({ behavior: "smooth", block: "center" });
-  if (!token) { toast("Your private workspace is still starting. Try again in a moment."); return; }
-  const results = $("#search-results"); results.innerHTML = '<div class="empty-state"><p>Loading saved reviews…</p></div>';
-  try {
-    const items = await api("/history");
-    results.innerHTML = items.length ? items.map((item) => `<article class="search-result history-entry"><div class="result-top"><button class="text-button load-history" data-id="${escapeHtml(item.id)}">${escapeHtml(item.file_name)}</button><span class="match">Score ${item.score}/100</span></div><p>${escapeHtml(item.summary)}</p><small>${item.created_at ? new Date(item.created_at).toLocaleString() : "Saved review"} · <button class="text-button delete-history" data-id="${escapeHtml(item.id)}">Delete</button></small></article>`).join("") : '<div class="empty-state"><p>Your saved reviews will appear here.</p></div>';
-    results.querySelectorAll(".load-history").forEach((button) => button.addEventListener("click", async () => {
-      try { const saved = await api(`/history/${encodeURIComponent(button.dataset.id)}`); currentAnalysis = saved.analysis; renderAnalysis(saved.analysis, saved.file_name); $("#results").scrollIntoView({ behavior: "smooth" }); }
-      catch (error) { toast(error.message); }
-    }));
-    results.querySelectorAll(".delete-history").forEach((button) => button.addEventListener("click", async () => {
-      try { await api(`/history/${encodeURIComponent(button.dataset.id)}`, { method: "DELETE" }); await showHistory(); await refreshCount(); toast("Saved review deleted."); }
-      catch (error) { toast(error.message); }
-    }));
-  } catch (error) { results.innerHTML = `<div class="empty-state"><p>${escapeHtml(error.message)}</p></div>`; }
+function renderHistoryList() {
+  const query = $("#history-filter").value.trim().toLowerCase();
+  const visible = historyItems.filter((item) => !query || String(item.file_name || "").toLowerCase().includes(query) || String(item.summary || "").toLowerCase().includes(query));
+  const list = $("#history-list");
+  if (!visible.length) {
+    list.innerHTML = `<div class="empty-state compact"><span>${historyItems.length ? "⌕" : "◷"}</span><p>${historyItems.length ? "No reviews match that search." : "Your completed reviews will be saved here."}</p></div>`;
+  } else {
+    list.innerHTML = visible.map((item) => `<article class="history-item"><div class="history-item-main"><button class="history-open" type="button" data-id="${escapeHtml(item.id)}"><strong>${escapeHtml(item.file_name)}</strong><span>${escapeHtml(item.created_at ? new Date(item.created_at).toLocaleDateString() : "Saved review")}</span></button><label class="compare-check" title="Select for comparison"><input class="history-compare" type="checkbox" data-id="${escapeHtml(item.id)}" ${comparisonSelection.has(item.id) ? "checked" : ""}><span>Compare</span></label></div><div class="history-item-meta"><span class="history-score">${Number(item.score)}<small>/100</small></span><span class="history-summary">${escapeHtml(item.summary)}</span></div><button class="history-delete text-button" type="button" data-id="${escapeHtml(item.id)}">Delete review</button></article>`).join("");
+  }
+  const compareButton = $("#compare-button");
+  compareButton.disabled = comparisonSelection.size !== 2;
+  $("#compare-hint").textContent = comparisonSelection.size === 2 ? "Ready to compare your selected reviews." : `Select ${2 - comparisonSelection.size} more review${comparisonSelection.size === 1 ? "" : "s"} to compare.`;
+  list.querySelectorAll(".history-open").forEach((button) => button.addEventListener("click", () => openSavedReview(button.dataset.id)));
+  list.querySelectorAll(".history-compare").forEach((checkbox) => checkbox.addEventListener("change", () => {
+    if (checkbox.checked && comparisonSelection.size >= 2) { checkbox.checked = false; toast("Choose two reviews at a time."); return; }
+    if (checkbox.checked) comparisonSelection.add(checkbox.dataset.id); else comparisonSelection.delete(checkbox.dataset.id);
+    renderHistoryList();
+  }));
+  list.querySelectorAll(".history-delete").forEach((button) => button.addEventListener("click", async () => {
+    try {
+      await api(`/history/${encodeURIComponent(button.dataset.id)}`, { method: "DELETE" });
+      comparisonSelection.delete(button.dataset.id);
+      await refreshCount();
+      toast("Saved review deleted.");
+    } catch (error) { toast(error.message); }
+  }));
 }
 
-$("#history-button").addEventListener("click", showHistory);
+$("#history-filter").addEventListener("input", renderHistoryList);
+
+async function openSavedReview(id) {
+  try {
+    const saved = await api(`/history/${encodeURIComponent(id)}`);
+    currentAnalysis = { ...saved.analysis, risks: uniqueRisks(saved.analysis.risks || []) };
+    if (saved.analysis.user_expectations) $("#expectations").value = saved.analysis.user_expectations;
+    renderAnalysis(currentAnalysis, saved.file_name);
+    $("#results").scrollIntoView({ behavior: "smooth", block: "start" });
+  } catch (error) { toast(error.message); }
+}
+
+function reviewCategories(review) {
+  return new Set(uniqueRisks(review.analysis.risks || []).map((risk) => String(risk.category || "Contract risk").trim()));
+}
+
+async function compareReviews() {
+  const ids = [...comparisonSelection];
+  if (ids.length !== 2) return;
+  const panel = $("#compare-results");
+  panel.classList.remove("hidden");
+  panel.innerHTML = '<div class="empty-state compact"><p>Comparing saved reviews…</p></div>';
+  try {
+    const reviews = await Promise.all(ids.map((id) => api(`/history/${encodeURIComponent(id)}`)));
+    reviews.sort((a, b) => new Date(a.created_at || 0) - new Date(b.created_at || 0));
+    const [older, newer] = reviews;
+    const oldRisk = reviewCategories(older);
+    const newRisk = reviewCategories(newer);
+    const added = [...newRisk].filter((item) => !oldRisk.has(item));
+    const resolved = [...oldRisk].filter((item) => !newRisk.has(item));
+    const scoreChange = Number(newer.analysis.score) - Number(older.analysis.score);
+    const label = scoreChange > 0 ? `Score improved by ${scoreChange} points` : scoreChange < 0 ? `Score fell by ${Math.abs(scoreChange)} points` : "Score unchanged";
+    panel.innerHTML = `<div class="compare-heading"><div><p class="eyebrow">CONTRACT CHANGE RADAR</p><h2>Review comparison</h2><p class="muted">${escapeHtml(older.file_name)} → ${escapeHtml(newer.file_name)}</p></div><button class="text-button" id="close-comparison" type="button">Close</button></div><div class="compare-score-row"><article class="compare-score"><span>Earlier review</span><strong>${Number(older.analysis.score)}<small>/100</small></strong><small>${escapeHtml(older.file_name)}</small></article><div class="score-change">${escapeHtml(label)}</div><article class="compare-score"><span>Later review</span><strong>${Number(newer.analysis.score)}<small>/100</small></strong><small>${escapeHtml(newer.file_name)}</small></article></div><div class="compare-findings"><article><h3>Newly flagged <span class="tag">${added.length}</span></h3><p>${added.length ? added.map(escapeHtml).join(" · ") : "No new risk categories."}</p></article><article><h3>No longer flagged <span class="tag">${resolved.length}</span></h3><p>${resolved.length ? resolved.map(escapeHtml).join(" · ") : "No risk categories were cleared."}</p></article><article><h3>Still flagged <span class="tag">${[...newRisk].filter((item) => oldRisk.has(item)).length}</span></h3><p>${[...newRisk].filter((item) => oldRisk.has(item)).length ? [...newRisk].filter((item) => oldRisk.has(item)).map(escapeHtml).join(" · ") : "No categories appear in both reviews."}</p></article></div>`;
+    $("#close-comparison").addEventListener("click", () => panel.classList.add("hidden"));
+    panel.scrollIntoView({ behavior: "smooth", block: "start" });
+  } catch (error) { panel.innerHTML = `<div class="empty-state compact"><p>${escapeHtml(error.message)}</p></div>`; }
+}
+
+$("#compare-button").addEventListener("click", compareReviews);
 async function initialize() {
   try { await ensureSession(); }
   catch (error) {
