@@ -14,7 +14,7 @@ short_description: Contract review with private clause search
 
 > ContractIQ provides preliminary decision support. It is not legal advice, a substitute for a qualified lawyer, or a database of verified court decisions.
 
-**Live application and API:** [kshitij230-contract-iq-api.hf.space](https://kshitij230-contract-iq-api.hf.space) · **Source:** [github.com/kshitij730/ContractIQ](https://github.com/kshitij730/ContractIQ)
+**Live app:** [contract-iq-xi.vercel.app](https://contract-iq-xi.vercel.app) · **API and Docker Space:** [kshitij230-contract-iq-api.hf.space](https://kshitij230-contract-iq-api.hf.space) · **Source:** [github.com/kshitij730/ContractIQ](https://github.com/kshitij730/ContractIQ)
 
 ## Contents
 
@@ -97,6 +97,7 @@ The frontend is served by FastAPI from `backend/static`. It has no React, Next.j
 ContractIQ/
 ├── Dockerfile                       # Root image for Hugging Face Spaces and Compose
 ├── docker-compose.yml               # Local container and persistent SQLite volume
+├── vercel.json                      # Static frontend output and Hugging Face API proxy
 ├── README.md                        # This guide and Hugging Face Space metadata
 └── backend/
     ├── app/
@@ -167,9 +168,15 @@ docker compose up --build
 
 Open [http://localhost:8000](http://localhost:8000). Stop the container with `docker compose down`; the database volume is retained. `docker compose down -v` also removes the stored database and uploaded data.
 
+## Deploy the frontend on Vercel
+
+The frontend is static HTML, CSS, and JavaScript in `backend/static`. The root `vercel.json` disables Next.js framework detection and build/install commands, then publishes that directory directly. It also rewrites `/static/*` asset requests to the files in the output directory and proxies `/api/*` requests to the Hugging Face backend. No React or Node build is required.
+
+Connect this GitHub repository to Vercel with the repository root as the project root, then redeploy. The Vercel project should use the committed `vercel.json`; no custom build command or environment variable is needed. The browser calls `/api/v1`, and the Vercel rewrite forwards that request to the Hugging Face Space.
+
 ## Deploy on Hugging Face Spaces
 
-The repository README contains Docker Space metadata, and the root Dockerfile listens on port `7860`, the Hugging Face Docker Space default. The live service is [kshitij230-contract-iq-api.hf.space](https://kshitij230-contract-iq-api.hf.space).
+The API is hosted at [kshitij230-contract-iq-api.hf.space](https://kshitij230-contract-iq-api.hf.space). The repository README contains Docker Space metadata, and the root Dockerfile listens on port `7860`, the Hugging Face Docker Space default. The Space serves the same frontend directly when opened outside the Vercel app.
 
 To deploy this repository version:
 
