@@ -6,7 +6,7 @@ def _issue_key(risk: dict) -> tuple[str, str]:
     category = str(risk.get("category", "contract")).strip().lower()
     finding = str(risk.get("finding", "")).lower()
     if category == "payment terms":
-        issue = "long-window" if re.search(r"net\s*90|90\s+days", finding) else "payment"
+        issue = "payment-window" if re.search(r"net\s*\d+|\d+\s+days", finding) else "payment"
     elif category == "termination":
         issue = "immediate-termination" if re.search(r"immediate|without\s+notice|without\s+cause", finding) else "notice"
     elif category == "liability":
@@ -27,8 +27,14 @@ def consolidate_risks(risks: list[dict], one_per_category: bool = False) -> list
         current = consolidated.get(key)
         score = severity_rank.get(str(risk.get("severity", "")).lower(), 0)
         current_score = severity_rank.get(str(current.get("severity", "")).lower(), 0) if current else -1
-        confidence = float(risk.get("confidence") or 0)
-        current_confidence = float(current.get("confidence") or 0) if current else -1
+        try:
+            confidence = float(risk.get("confidence") or 0)
+        except (TypeError, ValueError):
+            confidence = 0
+        try:
+            current_confidence = float(current.get("confidence") or 0) if current else -1
+        except (TypeError, ValueError):
+            current_confidence = 0
         if current is None or (score, confidence) > (current_score, current_confidence):
             consolidated[key] = risk
     return list(consolidated.values())
@@ -82,11 +88,14 @@ class RiskEngine:
             if len(finding) < 28 or (finding.isupper() and len(finding.split()) < 8):
                 continue
             category_terms = {
-                "payment terms": r"pay|invoice|net\s*\d+|late fee|withhold|reimburse",
+                "payment terms": r"net\s*\d+|payment.{0,100}(?:\d+\s*days?|late|delay|withhold|only if|contingent|set.?off|not be paid)|invoice.{0,100}(?:\d+\s*days?|late|delay|withhold)|\d+\s*days?.{0,80}(?:payment|invoice)|withhold.{0,40}(?:payment|invoice)",
                 "termination": r"terminat|cancel|notice|cure period|renew",
                 "liability": r"liabilit|indemn|damages|losses|hold harmless|cap",
                 "intellectual property": r"intellectual|work product|copyright|invention|ownership|\bown(?:s|ed)?\b|licen[cs]e|pre[ -]?existing",
             }
+            if category == "payment terms" and re.search(r"terminat|cancel|notice|cure period", finding, re.IGNORECASE):
+                category = "termination"
+                s_risk["category"] = "Termination"
             trigger = category_terms.get(category)
             if not trigger or not re.search(trigger, finding, re.IGNORECASE):
                 continue

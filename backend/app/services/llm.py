@@ -5,6 +5,18 @@ from groq import Groq
 from app.core.config import settings
 from app.services.logic import consolidate_risks
 
+
+def _plain_text(value: str) -> str:
+    """Remove Markdown markers from text shown in the UI and exported reports."""
+    text = str(value or "").strip()
+    text = re.sub(r"(?m)^\s{0,3}#{1,6}\s*", "", text)
+    text = re.sub(r"\*\*(.*?)\*\*", r"\1", text)
+    text = re.sub(r"(?<!\*)\*([^*\n]+)\*(?!\*)", r"\1", text)
+    text = re.sub(r"(?m)^\s*(?:[-*]|\d+[.)])\s+", "• ", text)
+    text = re.sub(r"\*+", "", text)
+    return re.sub(r"\n{3,}", "\n\n", text)
+
+
 class LLMService:
     def __init__(self):
         self.client = None
@@ -18,7 +30,7 @@ class LLMService:
             print("GROQ_API_KEY not set. Using local fallback responses.")
 
     def generate_explanation(self, risk_data: dict, user_explanation: str) -> str:
-        risk_data = {**risk_data, "risks": consolidate_risks(risk_data.get("risks", []), one_per_category=True)}
+        risk_data = {**risk_data, "risks": consolidate_risks(risk_data.get("risks", []))}
         if not self.client:
             return self._generate_mock_explanation(risk_data, user_explanation)
 
@@ -49,13 +61,13 @@ Be direct, helpful, and avoid legalese. Use a conversational tone. Keep the asse
                 temperature=0.7,
                 max_tokens=1024,
             )
-            return chat_completion.choices[0].message.content
+            return _plain_text(chat_completion.choices[0].message.content)
         except Exception as e:
             print(f"Groq API error: {e}")
             return self._generate_mock_explanation(risk_data, user_explanation)
 
     def generate_negotiation_email(self, risk_data: dict) -> str:
-        risk_data = {**risk_data, "risks": consolidate_risks(risk_data.get("risks", []), one_per_category=True)}
+        risk_data = {**risk_data, "risks": consolidate_risks(risk_data.get("risks", []))}
         if not self.client:
             return self._generate_mock_email(risk_data)
 
@@ -85,7 +97,7 @@ Format as a complete email."""
                 temperature=0.6,
                 max_tokens=800,
             )
-            return chat_completion.choices[0].message.content
+            return _plain_text(chat_completion.choices[0].message.content)
         except Exception as e:
             print(f"Groq API error: {e}")
             return self._generate_mock_email(risk_data)
@@ -594,16 +606,16 @@ Give a direct, practical answer in plain English. Stay grounded in the analysis 
         return []
 
     def _generate_mock_explanation(self, risk_data: dict, user_explanation: str) -> str:
-        risks = consolidate_risks(risk_data.get("risks", []), one_per_category=True)
+        risks = consolidate_risks(risk_data.get("risks", []))
         score = risk_data.get("score", 0)
         explanation = f"Based on the contract text and your expectation, I found {len(risks)} concern(s).\n\n"
 
         if score < 50:
-            explanation += "**Critical issues detected**\n\nThis contract contains terms that could create significant financial or legal exposure.\n\n"
+            explanation += "Critical issues detected\n\nThis contract contains terms that could create significant financial or legal exposure.\n\n"
         elif score < 80:
-            explanation += "**Moderate concerns**\n\nThe contract may be workable, but several clauses should be clarified or negotiated.\n\n"
+            explanation += "Moderate concerns\n\nThe contract may be workable, but several clauses should be clarified or negotiated.\n\n"
         else:
-            explanation += "**Generally fair contract**\n\nThe contract looks relatively balanced, with a few points worth reviewing.\n\n"
+            explanation += "Generally fair contract\n\nThe contract looks relatively balanced, with a few points worth reviewing.\n\n"
 
         highlights = [f"{risk.get('category', 'Contract')}: {risk.get('finding', '').strip()}" for risk in risks[:3]]
         if highlights:
@@ -611,7 +623,7 @@ Give a direct, practical answer in plain English. Stay grounded in the analysis 
         if user_explanation.strip():
             explanation += f"Your stated priority: {user_explanation.strip()[:300]}\n\n"
 
-        explanation += "**Bottom line:** "
+        explanation += "Bottom line: "
         if score < 50:
             explanation += "Do not sign without negotiating the critical clauses and considering professional legal review."
         elif score < 80:
@@ -622,7 +634,7 @@ Give a direct, practical answer in plain English. Stay grounded in the analysis 
         return explanation
 
     def _generate_mock_email(self, risk_data: dict) -> str:
-        risks = consolidate_risks(risk_data.get("risks", []), one_per_category=True)
+        risks = consolidate_risks(risk_data.get("risks", []))
         email = """Subject: Contract Review - Proposed Amendments
 
 Dear [Client Name],

@@ -8,24 +8,39 @@ const comparisonSelection = new Set();
 
 const $ = (selector) => document.querySelector(selector);
 const escapeHtml = (value = "") => String(value).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" })[char]);
+const cleanPlainText = (value = "") => String(value).replace(/^\s{0,3}#{1,6}\s+/gm, "").replace(/\*\*(.*?)\*\*/g, "$1").replace(/(?<!\*)\*([^*\n]+)\*(?!\*)/g, "$1").replace(/^\s*(?:[-*]|\d+[.)])\s+/gm, "• ").replace(/\*+/g, "");
 const headers = () => token ? { Authorization: `Bearer ${token}` } : {};
 
 function uniqueRisks(risks = []) {
   const ranked = { critical: 5, severe: 4, high: 3, medium: 2, low: 1 };
   const unique = new Map();
   risks.forEach((risk) => {
-    const key = String(risk.category || "Contract").trim().toLowerCase();
+    const category = String(risk.category || "Contract").trim().toLowerCase();
+    const finding = String(risk.finding || "").toLowerCase();
+    let issue = finding.replace(/[^a-z0-9]+/g, " ").trim().slice(0, 100);
+    if (category === "payment terms") issue = /net\s*\d+|\d+\s+days/.test(finding) ? "payment-window" : "payment";
+    if (category === "termination") issue = /immediate|without\s+notice|without\s+cause/.test(finding) ? "immediate-termination" : "notice";
+    if (category === "liability") issue = /unlimited|uncapped|without\s+(?:a\s+)?cap/.test(finding) ? "uncapped" : /client|customer|counterparty/.test(finding) ? "client-cap" : "cap-or-indemnity";
+    if (category === "intellectual property") issue = /pre[ -]?existing|background|tools|templates/.test(finding) ? "background-ip" : "ownership";
+    const key = `${category}:${issue}`;
     const previous = unique.get(key);
     if (!previous || (ranked[String(risk.severity).toLowerCase()] || 0) > (ranked[String(previous.severity).toLowerCase()] || 0)) unique.set(key, risk);
   });
-  return [...unique.values()];
+  return [...unique.values()].sort((a, b) => (ranked[String(b.severity).toLowerCase()] || 0) - (ranked[String(a.severity).toLowerCase()] || 0));
 }
 
 function riskWhy(risk) {
   const category = String(risk.category || "").toLowerCase();
   const finding = String(risk.finding || "").toLowerCase();
-  if (category.includes("payment")) return "A long payment window can strain cash flow while you deliver the work.";
-  if (category.includes("termination")) return "A short or one-sided notice period can abruptly end work and income.";
+  if (category.includes("payment")) {
+    if (/net\s*(?:45|60|75|90|120)|\b\d+\s+days\b/.test(finding)) return "A long payment window can strain cash flow while you deliver the work.";
+    if (/withhold|set.?off|deduct/.test(finding)) return "Broad withholding or deduction rights can delay or reduce payment; ask for objective limits and a process to dispute deductions.";
+    return "Unclear invoice triggers can delay payment; agree on a clear due date and what happens when an invoice is disputed.";
+  }
+  if (category.includes("termination")) {
+    if (/immediate|without\s+notice/.test(finding)) return "Ending work without notice can abruptly affect income and leave little time to transition; request mutual notice and payment for completed work.";
+    return "If notice duties differ between the parties, one side may have less flexibility; ask for a mutual notice period and a reasonable cure process.";
+  }
   if (category.includes("liability") && /client|customer|counterparty/.test(finding)) return "A low cap on the client's liability may limit what you can recover if the client breaches the agreement.";
   if (category.includes("liability")) return "Uncapped exposure can exceed the fees earned under the contract.";
   if (category.includes("intellectual") || category === "ip") return "Broad ownership wording can transfer tools or materials you already had before this project.";
@@ -34,7 +49,7 @@ function riskWhy(risk) {
 
 function negotiationDraft(risks) {
   if (!risks.length) return "No specific changes were generated from the current review. Confirm the commercial terms and scope before signing.";
-  const asks = risks.map((risk) => {
+  const asks = [...new Set(risks.map((risk) => {
     const category = String(risk.category || "Contract term");
     const lower = category.toLowerCase();
     if (lower.includes("payment")) return `Payment terms — Please change the payment window to Net 30 and clarify when the invoice period begins.`;
@@ -42,7 +57,7 @@ function negotiationDraft(risks) {
     if (lower.includes("liability")) return `Liability — Please agree a mutual liability cap proportionate to the contract value, with any exclusions stated clearly.`;
     if (lower.includes("intellectual") || lower === "ip") return `Intellectual property — Please confirm project deliverables transfer as agreed while pre-existing tools, templates, and know-how remain with their original owner.`;
     return `${category} — Please clarify this obligation and make the scope and remedy specific and balanced.`;
-  });
+  }))];
   return `Subject: Proposed updates to the agreement\n\nDear [Client Name],\n\nThank you for sharing the agreement. I’m looking forward to working together. Could we discuss a few focused changes so the terms are clear and workable for both sides?\n\n${asks.map((ask) => `• ${ask}`).join("\n\n")}\n\nI’m happy to discuss wording that works for both parties.\n\nBest regards,\n[Your Name]`;
 }
 
@@ -177,7 +192,7 @@ function renderAnalysis(analysis, filename) {
 async function downloadReport() {
   const form = new FormData();
   form.append("score", currentAnalysis.score); form.append("risks", JSON.stringify(currentAnalysis.risks || []));
-  form.append("explanation", currentAnalysis.explanation || ""); form.append("email", $("#user-label").textContent);
+  form.append("explanation", cleanPlainText(currentAnalysis.explanation || "")); form.append("email", negotiationDraft(uniqueRisks(currentAnalysis.risks || [])));
   try {
     const response = await fetch(`${API}/download-report`, { method: "POST", headers: headers(), body: form });
     if (!response.ok) throw new Error("Could not create report.");
@@ -195,7 +210,7 @@ async function askQuestion() {
   try {
     await ensureSession();
     const answer = await api("/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question, analysis: currentAnalysis, user_explanation: currentAnalysis.user_expectations || $("#expectations").value }) });
-    output.textContent = answer.answer || "The assistant returned an empty answer. Please try asking another way.";
+    output.textContent = cleanPlainText(answer.answer || "The assistant returned an empty answer. Please try asking another way.");
   } catch (error) { output.textContent = error.message; }
   finally { button.disabled = false; }
 }
