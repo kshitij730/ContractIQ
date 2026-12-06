@@ -46,11 +46,21 @@ function negotiationDraft(risks) {
   return `Subject: Proposed updates to the agreement\n\nDear [Client Name],\n\nThank you for sharing the agreement. I’m looking forward to working together. Could we discuss a few focused changes so the terms are clear and workable for both sides?\n\n${asks.map((ask) => `• ${ask}`).join("\n\n")}\n\nI’m happy to discuss wording that works for both parties.\n\nBest regards,\n[Your Name]`;
 }
 
-async function api(path, options = {}) {
+async function api(path, options = {}, retried = false) {
   const response = await fetch(`${API}${path}`, { ...options, headers: { ...headers(), ...(options.headers || {}) } });
   if (response.status === 204) return null;
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.detail || "Something went wrong. Please try again.");
+  if (response.status === 401 && !retried && path !== "/auth/guest") {
+    token = "";
+    localStorage.removeItem(TOKEN_KEY);
+    await createGuestSession();
+    return api(path, options, true);
+  }
+  if (!response.ok) {
+    const detail = data.detail || data.message;
+    if (response.status === 404) throw new Error(detail || "This feature is not available on the connected API yet. Redeploy the Hugging Face Space from the latest GitHub commit, then refresh this page.");
+    throw new Error(detail || `The API request failed (${response.status}). Please try again.`);
+  }
   return data;
 }
 
@@ -176,22 +186,33 @@ async function downloadReport() {
 }
 
 async function askQuestion() {
-  const question = $("#chat-question").value.trim(); if (!question || !currentAnalysis) return;
-  const output = $("#chat-answer"); output.textContent = "Looking through your review and clause library…";
-  try { const answer = await api("/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question, analysis: currentAnalysis, user_explanation: $("#expectations").value }) }); output.textContent = answer.answer; }
-  catch (error) { output.textContent = error.message; }
+  const question = $("#chat-question").value.trim();
+  const output = $("#chat-answer");
+  if (!question) { output.textContent = "Type a question first, such as “What should I negotiate first?”"; $("#chat-question").focus(); return; }
+  if (!currentAnalysis) { output.textContent = "Open or complete a contract review before asking a follow-up."; return; }
+  output.textContent = "Looking through your review and clause library…";
+  const button = $("#chat-send"); button.disabled = true;
+  try {
+    await ensureSession();
+    const answer = await api("/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question, analysis: currentAnalysis, user_explanation: currentAnalysis.user_expectations || $("#expectations").value }) });
+    output.textContent = answer.answer || "The assistant returned an empty answer. Please try asking another way.";
+  } catch (error) { output.textContent = error.message; }
+  finally { button.disabled = false; }
 }
 
 $("#search-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const query = $("#search-query").value.trim();
   const results = $("#search-results");
-  if (!token) { results.innerHTML = '<div class="empty-state"><p>Your private workspace is still starting. Try again in a moment.</p></div>'; return; }
+  if (query.length < 2) return;
+  const button = $("#search-form button"); button.disabled = true;
   results.innerHTML = '<div class="empty-state"><p>Searching saved clauses…</p></div>';
   try {
+    await ensureSession();
     const data = await api(`/search?q=${encodeURIComponent(query)}`);
-    results.innerHTML = data.results.length ? data.results.map((item) => `<article class="search-result"><div class="result-top"><span class="tag">${escapeHtml(item.clause_type)}</span><span class="match">${escapeHtml(item.file_name)} · ${escapeHtml(item.risk_level)}</span></div><p>${escapeHtml(item.text)}</p><small>Recommendation: ${escapeHtml(item.recommendation)}</small></article>`).join("") : '<div class="empty-state"><span>⌕</span><p>No saved clauses matched. Try a broader phrase, or analyze another contract first.</p></div>';
+    results.innerHTML = data.results?.length ? data.results.map((item) => `<article class="search-result"><div class="result-top"><span class="tag">${escapeHtml(item.clause_type)}</span><span class="match">${escapeHtml(item.file_name)} · ${escapeHtml(item.risk_level)}</span></div><p>${escapeHtml(item.text)}</p><small>Recommendation: ${escapeHtml(item.recommendation)}</small></article>`).join("") : '<div class="empty-state"><span>⌕</span><p>No clauses matched this search. Try a phrase from one of your uploaded contracts.</p></div>';
   } catch (error) { results.innerHTML = `<div class="empty-state"><p>${escapeHtml(error.message)}</p></div>`; }
+  finally { button.disabled = false; }
 });
 
 function renderHistoryList() {
