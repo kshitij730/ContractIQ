@@ -1,8 +1,8 @@
 const API = "/api/v1";
 const TOKEN_KEY = "contractiq_token";
+const GUEST_KEY = "contractiq_guest_id";
 let token = localStorage.getItem(TOKEN_KEY) || "";
 let currentAnalysis = null;
-let authMode = "login";
 
 const $ = (selector) => document.querySelector(selector);
 const escapeHtml = (value = "") => String(value).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" })[char]);
@@ -24,57 +24,42 @@ function toast(message) {
 }
 
 function setSession(user) {
-  $("#user-label").textContent = user?.full_name || user?.email || "Guest mode";
-  $("#auth-toggle").classList.toggle("hidden", Boolean(user));
-  $("#logout-button").classList.toggle("hidden", !user);
-  $("#review-status").textContent = user ? "Your reviews are saved to your private library." : "Sign in to save reviews and search your clause library.";
+  $("#user-label").textContent = user ? "Private guest workspace" : "Preparing private workspace…";
+  $("#review-status").textContent = user ? "Your reviews are saved to this private guest workspace." : "Preparing your private workspace…";
   refreshCount();
 }
 
 async function refreshCount() {
-  if (!token) { $("#history-count").textContent = "Sign in to save"; return; }
+  if (!token) { $("#history-count").textContent = "Loading…"; return; }
   try { const items = await api("/history"); $("#history-count").textContent = `${items.length} saved`; }
   catch { $("#history-count").textContent = "0 saved"; }
 }
 
-function openAuth(mode = "login") {
-  authMode = mode;
-  const signup = mode === "signup";
-  $("#auth-panel").classList.remove("hidden");
-  $("#auth-title").textContent = signup ? "Create your account" : "Sign in to ContractIQ";
-  $("#auth-submit").textContent = signup ? "Create account" : "Sign in";
-  $("#name-wrap").classList.toggle("hidden", !signup);
-  $("#mode-toggle").textContent = signup ? "Already have an account? Sign in" : "Create an account";
-  $("#auth-password").autocomplete = signup ? "new-password" : "current-password";
-  $("#auth-error").textContent = "";
-  $("#auth-panel").scrollIntoView({ behavior: "smooth", block: "center" });
+async function createGuestSession() {
+  let guestId = localStorage.getItem(GUEST_KEY);
+  if (!guestId) {
+    guestId = crypto.randomUUID();
+    localStorage.setItem(GUEST_KEY, guestId);
+  }
+  const data = await api("/auth/guest", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ guest_id: guestId }) });
+  token = data.access_token;
+  localStorage.setItem(TOKEN_KEY, token);
+  setSession(data.user);
 }
 
-$("#auth-toggle").addEventListener("click", () => openAuth("login"));
-$("#mode-toggle").addEventListener("click", () => openAuth(authMode === "login" ? "signup" : "login"));
-$("#logout-button").addEventListener("click", () => { token = ""; localStorage.removeItem(TOKEN_KEY); setSession(null); toast("You’re signed out."); });
-$("#auth-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const submit = $("#auth-submit");
-  submit.disabled = true;
-  $("#auth-error").textContent = "";
-  const payload = { email: $("#auth-email").value.trim(), password: $("#auth-password").value };
-  if (authMode === "signup") { payload.full_name = $("#auth-name").value.trim(); }
-  try {
-    const data = await api(`/auth/${authMode === "signup" ? "signup" : "login"}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-    token = data.access_token;
-    localStorage.setItem(TOKEN_KEY, token);
-    $("#auth-panel").classList.add("hidden");
-    $("#auth-form").reset();
-    setSession(data.user);
-    toast("Your workspace is ready.");
-  } catch (error) { $("#auth-error").textContent = error.message; }
-  finally { submit.disabled = false; }
-});
+async function ensureSession() {
+  if (token) {
+    try { const user = await api("/auth/me"); setSession(user); return; }
+    catch { token = ""; localStorage.removeItem(TOKEN_KEY); }
+  }
+  await createGuestSession();
+}
 
 $("#contract-file").addEventListener("change", (event) => {
   const file = event.target.files[0];
   $("#file-label").textContent = file ? file.name : "Choose a file or drop it here";
+  $("#file-status").textContent = file ? `✓ ${file.name} selected and ready to upload` : "";
+  $("#file-status").classList.toggle("is-success", Boolean(file));
 });
 const dropzone = $(".dropzone");
 dropzone.addEventListener("dragover", (event) => { event.preventDefault(); dropzone.style.borderColor = "#a7efc2"; });
@@ -85,14 +70,17 @@ dropzone.addEventListener("drop", (event) => {
   if (!file) return;
   const transfer = new DataTransfer(); transfer.items.add(file); $("#contract-file").files = transfer.files;
   $("#file-label").textContent = file.name;
+  $("#file-status").textContent = `✓ ${file.name} selected and ready to upload`;
+  $("#file-status").classList.add("is-success");
 });
 
 $("#review-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (!token) { openAuth("login"); $("#auth-error").textContent = "Sign in to analyze and save this contract."; return; }
   const file = $("#contract-file").files[0];
   if (!file) return;
   const button = $("#analyze-button"); button.disabled = true; button.textContent = "Reviewing your contract…";
+  $("#file-status").textContent = `↑ Uploading ${file.name}…`;
+  $("#file-status").classList.remove("is-success", "is-error");
   $("#review-status").textContent = "Extracting clauses, checking your priorities and searching your library…";
   const body = new FormData(); body.append("file", file); body.append("user_explanation", $("#expectations").value.trim());
   try {
@@ -101,8 +89,10 @@ $("#review-form").addEventListener("submit", async (event) => {
     renderAnalysis(data.analysis, file.name);
     await refreshCount();
     $("#results").scrollIntoView({ behavior: "smooth", block: "start" });
+    $("#file-status").textContent = `✓ ${file.name} uploaded and review saved`;
+    $("#file-status").classList.add("is-success");
     $("#review-status").textContent = "Review saved to your clause library.";
-  } catch (error) { $("#review-status").textContent = error.message; }
+  } catch (error) { $("#file-status").textContent = `Upload or review failed: ${error.message}`; $("#file-status").classList.add("is-error"); $("#review-status").textContent = error.message; }
   finally { button.disabled = false; button.innerHTML = 'Analyze contract <span>→</span>'; }
 });
 
@@ -149,7 +139,7 @@ $("#search-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const query = $("#search-query").value.trim();
   const results = $("#search-results");
-  if (!token) { results.innerHTML = '<div class="empty-state"><p>Sign in to search your private contract library.</p></div>'; openAuth("login"); return; }
+  if (!token) { results.innerHTML = '<div class="empty-state"><p>Your private workspace is still starting. Try again in a moment.</p></div>'; return; }
   results.innerHTML = '<div class="empty-state"><p>Searching saved clauses…</p></div>';
   try {
     const data = await api(`/search?q=${encodeURIComponent(query)}`);
@@ -159,7 +149,7 @@ $("#search-form").addEventListener("submit", async (event) => {
 
 async function showHistory() {
   $("#library").scrollIntoView({ behavior: "smooth", block: "center" });
-  if (!token) { openAuth("login"); return; }
+  if (!token) { toast("Your private workspace is still starting. Try again in a moment."); return; }
   const results = $("#search-results"); results.innerHTML = '<div class="empty-state"><p>Loading saved reviews…</p></div>';
   try {
     const items = await api("/history");
@@ -177,8 +167,12 @@ async function showHistory() {
 
 $("#history-button").addEventListener("click", showHistory);
 async function initialize() {
-  if (!token) { setSession(null); return; }
-  try { const user = await api("/auth/me"); setSession(user); }
-  catch { token = ""; localStorage.removeItem(TOKEN_KEY); setSession(null); }
+  try { await ensureSession(); }
+  catch (error) {
+    $("#user-label").textContent = "Workspace unavailable";
+    $("#review-status").textContent = `Could not start your private workspace: ${error.message}`;
+    $("#history-count").textContent = "Unavailable";
+  }
 }
 initialize();
+

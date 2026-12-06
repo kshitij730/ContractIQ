@@ -1,48 +1,40 @@
 from datetime import timedelta
+from uuid import UUID
+import secrets
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from app.auth import authenticate_user, create_access_token, get_current_active_user, get_password_hash
+from app.auth import create_access_token, get_current_active_user, get_password_hash
 from app.core.config import settings
 from app.db import get_db
 from app.models.user import User
-from app.schemas import TokenResponse, UserCreate, UserLogin, UserProfile
+from app.schemas import GuestSessionRequest, GuestSessionResponse, UserProfile
 
 router = APIRouter()
 
 
-@router.post("/signup", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
-def signup(payload: UserCreate, db: Session = Depends(get_db)):
-    email = payload.email.lower().strip()
-    existing_user = db.query(User).filter(User.email == email).first()
-    if existing_user:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An account with this email already exists.")
-
-    user = User(
-        full_name=payload.full_name.strip(),
-        email=email,
-        company=payload.company.strip() if payload.company else None,
-        hashed_password=get_password_hash(payload.password),
-    )
-    db.add(user)
-    db.commit()
-    db.refresh(user)
+@router.post("/guest", response_model=GuestSessionResponse)
+def guest_session(payload: GuestSessionRequest, db: Session = Depends(get_db)):
+    guest_id = str(UUID(payload.guest_id))
+    email = f"guest-{guest_id}@workspace.contractiq.local"
+    user = db.query(User).filter(User.email == email).first()
+    if user is None:
+        user = User(
+            full_name="Guest workspace",
+            email=email,
+            hashed_password=get_password_hash(secrets.token_urlsafe(32)),
+        )
+        db.add(user)
+        db.commit()
+        db.refresh(user)
 
     access_token = create_access_token(user.email, timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES))
-    return TokenResponse(access_token=access_token, user=UserProfile.model_validate(user, from_attributes=True))
-
-
-@router.post("/login", response_model=TokenResponse)
-def login(payload: UserLogin, db: Session = Depends(get_db)):
-    user = authenticate_user(db, payload.email, payload.password)
-    if not user:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password.")
-
-    access_token = create_access_token(user.email, timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES))
-    return TokenResponse(access_token=access_token, user=UserProfile.model_validate(user, from_attributes=True))
+    profile = UserProfile.model_validate(user, from_attributes=True)
+    return GuestSessionResponse(access_token=access_token, user=profile, guest_id=guest_id)
 
 
 @router.get("/me", response_model=UserProfile)
 def me(current_user: User = Depends(get_current_active_user)):
     return UserProfile.model_validate(current_user, from_attributes=True)
+

@@ -36,6 +36,7 @@ short_description: Contract review with private clause search
 ### Contract review
 
 - Upload PDF, scanned PDF, PNG, JPG/JPEG, or plain-text TXT files (maximum 15 MB).
+- See the selected filename and a clear status while the file uploads and the review is processed; successful completion is confirmed in the page.
 - Describe deal priorities such as payment timing, termination notice, or ownership of work.
 - Extract text from documents. Text-based PDFs use `pypdf`; scanned documents use docTR OCR.
 - Compare contract language with the user's expectations using deterministic checks and optional semantic similarity analysis.
@@ -43,9 +44,10 @@ short_description: Contract review with private clause search
 
 ### Saved workspace
 
-- Create an account and sign in with email and password.
+- Start immediately in an automatically created private guest workspace; no sign-up or login is required.
+- Keep each browser's reviews separate. The browser stores a guest workspace ID and renews its access token automatically.
 - Save each review, extracted text, structured analysis, and clause chunks in SQLite.
-- Browse, reopen, and delete saved reviews.
+- Browse, reopen, and delete saved reviews in the current browser's workspace.
 - Search saved clauses by words or phrases and review related drafting suggestions.
 - Ask follow-up questions about the current analysis and retrieve related clauses from the user's saved library.
 - Download a PDF report.
@@ -64,7 +66,7 @@ Text extraction (PDF / OCR / TXT)
           │
           ├── Deterministic risk rules
           ├── Optional semantic clause matching
-          └── BM25 retrieval from the signed-in user's saved clauses
+          └── BM25 retrieval from the guest workspace's saved clauses
           │
           ▼
 Structured analysis and recommendations
@@ -80,10 +82,10 @@ When `GROQ_API_KEY` is configured, ContractIQ uses Groq to generate explanations
 
 | Area | Technology | Role |
 | --- | --- | --- |
-| Browser UI | HTML, CSS, vanilla JavaScript | Upload, authentication, saved reviews, search, results, and chat |
-| API | FastAPI, Uvicorn, Pydantic | Authentication, analysis, search, reports, and health check |
-| Persistence | SQLAlchemy, SQLite | Users, contract records, analysis JSON, and clause chunks |
-| Retrieval | BM25 lexical ranking | Search and retrieve saved clauses for a user's account |
+| Browser UI | HTML, CSS, vanilla JavaScript | Upload, guest workspace, saved reviews, search, results, and chat |
+| API | FastAPI, Uvicorn, Pydantic | Guest sessions, analysis, search, reports, and health check |
+| Persistence | SQLAlchemy, SQLite | Guest workspaces, contract records, analysis JSON, and clause chunks |
+| Retrieval | BM25 lexical ranking | Search and retrieve saved clauses for a guest workspace |
 | Document extraction | pypdf, docTR | Text PDF extraction and OCR fallback for scans/images |
 | Semantic risk matching | sentence-transformers, scikit-learn, PyTorch | Compare contract clauses with configured risk patterns |
 | Optional language model | Groq API | Generate explanations, verdicts, debate, chat, and negotiation drafts |
@@ -103,7 +105,7 @@ ContractIQ/
     ├── app/
     │   ├── api/endpoints/
     │   │   ├── analysis.py           # Analyze, chat, search, history, and reports
-    │   │   └── auth.py               # Signup, login, and current user
+    │   │   └── auth.py               # Automatic guest workspace sessions
     │   ├── core/config.py            # Environment-based application settings
     │   ├── models/user.py             # User, contract, and clause-chunk tables
     │   ├── services/
@@ -151,6 +153,8 @@ python -m uvicorn main:app --reload --port 8000
 ```
 
 Open [http://localhost:8000](http://localhost:8000). Interactive API documentation is available at [http://localhost:8000/docs](http://localhost:8000/docs).
+
+No account setup is needed. The first visit creates a private guest workspace automatically. Reviews stay associated with that browser; clearing its site data removes the saved workspace ID and prevents returning to that workspace.
 
 The SQLite database is created in the backend working directory by default. Uploaded source files are removed after analysis. Extracted text and analysis results remain in the database so saved reviews and clause search work.
 
@@ -200,11 +204,11 @@ Pushing to GitHub does not update the Hugging Face Space unless repository synch
 
 SQLite stores:
 
-- **Users:** name, email, password hash, optional company, and account timestamps.
+- **Guest workspaces:** generated workspace identity and creation time. No email, password, or account setup is collected.
 - **Contract records:** owner, uploaded filename, score, summary, extracted contract text, structured analysis, and creation time.
 - **Clause chunks:** owner, contract, clause type, text, severity, and recommendation.
 
-Each review and its chunks are scoped to the authenticated user. Deleting a review also removes its clause chunks.
+Each review and its chunks are scoped to the automatically created guest workspace. The browser stores a guest ID in local storage and uses it to reopen the same workspace on later visits. Deleting a review also removes its clause chunks. Clearing browser site data loses the guest ID; there is no account-based recovery or cross-device sync.
 
 ### BM25 retrieval
 
@@ -214,13 +218,12 @@ This is lexical retrieval over SQLite, not a hosted vector database or a verifie
 
 ## API reference
 
-Base URL locally: `http://localhost:8000`. All `/api/v1` routes except signup and login require `Authorization: Bearer <access_token>`.
+Base URL locally: `http://localhost:8000`. The browser calls `POST /api/v1/auth/guest` automatically to obtain a workspace token. Other `/api/v1` routes require `Authorization: Bearer <access_token>`.
 
 | Method | Route | Purpose |
 | --- | --- | --- |
-| `POST` | `/api/v1/auth/signup` | Create an account and return a token |
-| `POST` | `/api/v1/auth/login` | Sign in and return a token |
-| `GET` | `/api/v1/auth/me` | Get the current account |
+| `POST` | `/api/v1/auth/guest` | Create or reopen a guest workspace and return a token |
+| `GET` | `/api/v1/auth/me` | Get the current guest workspace profile |
 | `POST` | `/api/v1/analyze` | Upload and analyze a contract, then save it |
 | `GET` | `/api/v1/history` | List the current user's saved reviews |
 | `GET` | `/api/v1/history/{id}` | Load a saved analysis |
@@ -230,15 +233,15 @@ Base URL locally: `http://localhost:8000`. All `/api/v1` routes except signup an
 | `POST` | `/api/v1/download-report` | Create and download a PDF report |
 | `GET` | `/health` | Deployment health check |
 
-### Create an account
+### Start a guest workspace
 
 ```bash
-curl -X POST http://localhost:8000/api/v1/auth/signup \
+curl -X POST http://localhost:8000/api/v1/auth/guest \
   -H "Content-Type: application/json" \
-  -d '{"full_name":"Avery Patel","email":"avery@example.com","password":"replace-this-password"}'
+  -d '{"guest_id":"f85d8ed0-766e-4eb0-a350-d5b4c0c1f43b"}'
 ```
 
-The response contains an `access_token` and a `user` profile. Send the token on protected routes.
+Generate a UUID once per browser and keep it in local storage. Reuse that ID to reopen the same workspace. The response contains an `access_token`, a `guest_id`, and a workspace profile; send the token on protected routes.
 
 ### Analyze a contract
 
@@ -287,7 +290,7 @@ Copy `backend/.env.example` to `backend/.env` when running from the `backend` di
 
 | Symptom | Check |
 | --- | --- |
-| `401 Unauthorized` | Sign in again and send the returned bearer token. Tokens expire after the configured lifetime. |
+| `401 Unauthorized` | The browser automatically requests a fresh guest token. Check API availability if workspace startup continues to fail. |
 | Text extraction fails | Confirm the file is PDF, PNG, JPG/JPEG, or TXT and under 15 MB. Scans need legible text and OCR model availability. |
 | Semantic matching is unavailable | Check that model dependencies installed successfully and the runtime can download model weights. Rule-based checks remain available. |
 | LLM output uses fallback text | Set a valid `GROQ_API_KEY`; fallback responses are expected without it. |
@@ -297,3 +300,4 @@ Copy `backend/.env.example` to `backend/.env` when running from the `backend` di
 ## Author
 
 Built by [Kshitij Sharma](https://github.com/kshitij730).
+
