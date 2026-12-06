@@ -57,7 +57,7 @@ Be direct, helpful, and avoid legalese. Use a conversational tone. Keep the asse
                     {"role": "system", "content": "You explain contract risks in simple, careful terms. You are not a substitute for a lawyer."},
                     {"role": "user", "content": prompt},
                 ],
-                model="llama-3.3-70b-versatile",
+                model="openai/gpt-oss-120b",
                 temperature=0.7,
                 max_tokens=1024,
             )
@@ -93,7 +93,7 @@ Format as a complete email."""
                     {"role": "system", "content": "You are a professional contract negotiator who writes clear, firm, polite emails."},
                     {"role": "user", "content": prompt},
                 ],
-                model="llama-3.3-70b-versatile",
+                model="openai/gpt-oss-120b",
                 temperature=0.6,
                 max_tokens=800,
             )
@@ -156,7 +156,7 @@ Contract text:
                     },
                     {"role": "user", "content": prompt},
                 ],
-                model="llama-3.3-70b-versatile",
+                model="openai/gpt-oss-120b",
                 temperature=0.2,
                 max_tokens=1800,
             )
@@ -388,7 +388,7 @@ Give a direct, practical answer in plain English. Stay grounded in the analysis 
                     {"role": "system", "content": "You are a careful contract analysis assistant. Stay grounded in the provided analysis context."},
                     {"role": "user", "content": prompt},
                 ],
-                model="llama-3.3-70b-versatile",
+                model="openai/gpt-oss-120b",
                 temperature=0.4,
                 max_tokens=700,
             )
@@ -524,7 +524,7 @@ Give a direct, practical answer in plain English. Stay grounded in the analysis 
                 {"role": "system", "content": "Return only valid JSON. No markdown. No prose outside JSON."},
                 {"role": "user", "content": prompt},
             ],
-            model="llama-3.3-70b-versatile",
+            model="openai/gpt-oss-120b",
             temperature=0.2,
             max_tokens=max_tokens,
         )
