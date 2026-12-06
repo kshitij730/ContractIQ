@@ -8,7 +8,7 @@ class Settings(BaseSettings):
     PROJECT_NAME: str = "ContractIQ"
     API_V1_STR: str = "/api/v1"
 
-    UPLOAD_FOLDER: str = "backend/data/uploads"
+    UPLOAD_FOLDER: str = "data/uploads"
 
     GROQ_API_KEY: str = ""
 
@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     SECRET_KEY: str = "change-me-before-production"
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 12
-    CORS_ORIGINS: List[str] = ["http://localhost:3000"]
+    CORS_ORIGINS: List[str] = ["http://localhost:8000"]
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

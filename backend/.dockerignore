@@ -11,3 +11,4 @@ venv
 frontend
 node_modules
 data/uploads/*
+backend/data/uploads/*

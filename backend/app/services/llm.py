@@ -235,38 +235,35 @@ Clauses to debate:
 
     def generate_memory_insights(self, contract_text: str, risk_data: dict, retrieved_chunks: str = "") -> list[dict]:
         clause_candidates = self._extract_clause_candidates(contract_text, risk_data)
-        memory_context = retrieved_chunks.strip() or "No similar cases retrieved from memory."
+        memory_context = retrieved_chunks.strip() or "No similar clauses retrieved from the user's saved library."
         if not self.client:
             return self._generate_mock_memory_insights(clause_candidates, risk_data, has_memory=bool(retrieved_chunks.strip()))
 
         try:
             insights = []
             for clause in clause_candidates:
-                prompt = f"""You are ContractIQ's legal memory retrieval agent. You have access to a vector database of past contract analyses and Indian court judgments.
+                prompt = f"""You are ContractIQ's saved-clause comparison assistant. The context below is a small collection of clauses from this user's earlier contract reviews, not a case-law database.
 
 Given a new contract clause, your job is to:
 
 1. IDENTIFY the clause type (payment / termination / indemnity / IP / liability / NDA / arbitration / force majeure / other)
 
-2. RETRIEVE similar past cases from memory context provided below:
+2. COMPARE similar saved clauses from the user's library using the context provided below:
 [MEMORY CONTEXT: {memory_context}]
 
-3. SYNTHESIZE precedent insight:
-- How were similar clauses treated in past disputes?
-- Which party typically wins when this clause is contested?
-- What modifications made similar clauses enforceable?
+3. Summarize useful drafting patterns in the saved clauses. Do not claim that a court considered a clause or that one party typically wins; the saved clause collection contains no verified case outcomes.
 
 4. OUTPUT:
 {{
   "clause_type": "<type>",
-  "similar_cases_found": <integer>,
+  "similar_clauses_found": <integer>,
   "precedent_summary": "<2-3 sentence insight>",
   "historical_risk_level": "<critical|high|medium|low>",
-  "winning_party_in_disputes": "<client|counterparty|split>",
+  "winning_party_in_disputes": "unknown",
   "recommended_modification": "<specific language change>"
 }}
 
-If no similar cases found, say so explicitly. Never hallucinate precedents.
+Count only similar saved clauses in the supplied context. If none are present, say so explicitly. Do not invent legal precedents or court outcomes.
 
 Clause:
 {clause}"""
@@ -362,11 +359,12 @@ Analysis context:
 - Outcome simulation: {analysis.get('outcome_simulation')}
 - AI assessment: {analysis.get('explanation')}
 - Negotiation draft: {analysis.get('negotiation_email')}
+- Related clauses from the user's saved library (not legal precedents): {analysis.get('retrieved_clauses', [])}
 
 Question:
 {question}
 
-Give a direct, practical answer in plain English. Stay grounded in the analysis context. If the user asks for legal certainty, remind them this is informational and not a substitute for a lawyer."""
+Give a direct, practical answer in plain English. Stay grounded in the analysis and retrieved clause context. Do not present saved user clauses as legal precedents. If the user asks for legal certainty, remind them this is informational and not a substitute for a lawyer."""
 
             chat_completion = self.client.chat.completions.create(
                 messages=[
@@ -462,8 +460,8 @@ Give a direct, practical answer in plain English. Stay grounded in the analysis 
         return {
             "clause": clause,
             "clause_type": str(parsed.get("clause_type", "other")).strip() or "other",
-            "similar_cases_found": max(0, int(parsed.get("similar_cases_found", 0) or 0)),
-            "precedent_summary": str(parsed.get("precedent_summary", "")).strip() or "No similar cases found in the available memory context.",
+            "similar_clauses_found": max(0, int(parsed.get("similar_clauses_found", 0) or 0)),
+            "precedent_summary": str(parsed.get("precedent_summary", "")).strip() or "No similar clauses found in the saved library.",
             "historical_risk_level": self._normalize_severity(parsed.get("historical_risk_level")),
             "winning_party_in_disputes": self._normalize_memory_winner(parsed.get("winning_party_in_disputes")),
             "recommended_modification": str(parsed.get("recommended_modification", "")).strip() or "Tighten the clause with objective triggers, caps, and notice periods.",
@@ -743,17 +741,17 @@ Best regards,
                 clause_type = "IP"
 
             summary = (
-                "No similar cases found in the available memory context."
+                "No similar clauses found in the saved contract library."
                 if not has_memory
-                else "Retrieved context suggests these clauses are often litigated when drafting leaves notice periods, caps, or ownership carve-outs unclear."
+                else "Related wording exists in the user's saved contract library. Compare the notice periods, liability limits, and ownership terms before reusing a clause."
             )
             items.append({
                 "clause": clause,
                 "clause_type": clause_type,
-                "similar_cases_found": 0 if not has_memory else 2,
+                "similar_clauses_found": 0 if not has_memory else 1,
                 "precedent_summary": summary,
                 "historical_risk_level": self._normalize_severity(risk_data.get("risks", [{}])[index].get("severity") if index < len(risk_data.get("risks", [])) else "medium"),
-                "winning_party_in_disputes": "split",
+                "winning_party_in_disputes": "unknown",
                 "recommended_modification": "Add concrete timelines, cap exposure, and preserve pre-existing rights through explicit carve-outs.",
             })
         return items
@@ -814,6 +812,11 @@ Best regards,
             answer += f"  Reality check: {risk.get('expectation_check', 'Review needed')}\n"
 
         answer += "\nPractical next step: ask for narrower, clearer wording before signing. This is informational, not formal legal advice."
+        retrieved = analysis.get("retrieved_clauses", [])
+        if retrieved:
+            answer += "\n\nRelated clauses in your saved library:\n"
+            for item in retrieved[:3]:
+                answer += f"- {item.get('clause_type', 'Clause')} ({item.get('file_name', 'saved review')}): {item.get('text', '')[:240]}\n"
         return answer
 
 llm_service = LLMService()

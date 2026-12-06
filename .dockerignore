@@ -1,0 +1,12 @@
+.git
+.env
+**/__pycache__
+**/*.pyc
+**/.venv
+**/venv
+**/node_modules
+*.db
+*.sqlite*
+backend/test_llm.py
+backend/data/uploads/*
+backend/backend/data/uploads/*

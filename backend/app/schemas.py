@@ -40,7 +40,7 @@ class ClauseDebateItem(BaseModel):
 class MemoryInsightItem(BaseModel):
     clause: str
     clause_type: str
-    similar_cases_found: int
+    similar_clauses_found: int
     precedent_summary: str
     historical_risk_level: str
     winning_party_in_disputes: str

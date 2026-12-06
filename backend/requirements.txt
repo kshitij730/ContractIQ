@@ -3,12 +3,8 @@ uvicorn
 python-multipart
 pypdf
 sqlalchemy
-alembic
-celery
-redis
 python-doctr[torch]
 sentence-transformers
-faiss-cpu
 scikit-learn
 groq
 pydantic-settings
@@ -16,11 +12,5 @@ python-jose[cryptography]
 passlib[bcrypt]
 transformers>=5.9.1
 torch>=2.12.1
-torchvision
-torchaudio
-shap
 numpy
-pandas
-jinja2
-weasyprint
 reportlab

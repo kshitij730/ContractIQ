@@ -21,6 +21,8 @@ RUN apt-get update && apt-get install -y \
 
 # Create and switch to a non-root user
 RUN useradd -m -u 1000 user && \
+    mkdir -p /app/data/uploads /data && \
+    chmod 777 /data && \
     chown -R user:user /app
 USER user
 ENV PATH="/home/user/.local/bin:${PATH}"
@@ -36,4 +38,4 @@ COPY --chown=user:user . .
 EXPOSE 7860
 
 # Command to run the application
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "7860"]
+CMD ["sh", "-c", "uvicorn main:app --host 0.0.0.0 --port ${PORT:-7860}"]
