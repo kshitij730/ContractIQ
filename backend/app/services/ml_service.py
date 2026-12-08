@@ -1,5 +1,6 @@
 import logging
-import torch
+
+from app.core.config import settings
 
 # Set up logging
 logging.basicConfig(level=logging.INFO)
@@ -37,11 +38,15 @@ class MLService:
         }
         self.pattern_embeddings = {}
         self.enabled = False
-        self._initialize_model()
+        if settings.ENABLE_SEMANTIC_MODEL:
+            self._initialize_model()
+        else:
+            logger.info("Semantic model disabled by configuration")
 
     def _initialize_model(self):
         try:
             import numpy as np
+            import torch
             from sentence_transformers import SentenceTransformer
             
             logger.info(f"Loading ML model: {self.model_name}...")

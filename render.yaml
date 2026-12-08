@@ -12,5 +12,7 @@ services:
         generateValue: true
       - key: GROQ_API_KEY
         sync: false
+      - key: ENABLE_SEMANTIC_MODEL
+        value: "false"
       - key: CORS_ORIGINS
         value: https://contract-iq-xi.vercel.app,http://localhost:8000

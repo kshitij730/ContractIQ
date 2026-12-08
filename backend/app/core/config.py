@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     UPLOAD_FOLDER: str = "data/uploads"
 
     GROQ_API_KEY: str = ""
+    ENABLE_SEMANTIC_MODEL: bool = True
 
     DATABASE_URL: str = "sqlite:///./contractiq.db"
     SECRET_KEY: str = "change-me-before-production"
