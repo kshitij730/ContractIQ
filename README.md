@@ -191,7 +191,7 @@ The backend runs in a Hugging Face **Gradio SDK Space** without a Dockerfile. `b
    ```
 
    If Git prompts for credentials, use your Hugging Face username and a Hugging Face access token with write permission as the password.
-5. In the Space's **Settings → Variables and secrets**, set `SECRET_KEY` to a long random value, add `GROQ_API_KEY` for generated explanations/chat, and set `ENABLE_SEMANTIC_MODEL=true`. Set `CORS_ORIGINS=https://contract-iq-xi.vercel.app,http://localhost:8000` so the API accepts requests forwarded by Vercel and local development.
+5. In the Space's **Settings → Variables and secrets**, set `SECRET_KEY` to a long random value, add `GROQ_API_KEY` for generated explanations/chat, and set `ENABLE_SEMANTIC_MODEL=true`. Set `CORS_ORIGINS=https://contract-iq-xi.vercel.app,http://localhost:8000` for API CORS and `GRADIO_TRUSTED_ORIGINS=https://contract-iq-xi.vercel.app` to let Gradio accept the Vercel frontend's API POSTs.
 6. Wait for the Gradio build, then verify the Space home page, `/health`, and `/docs` on the Space URL.
 
 Hugging Face reads `sdk: gradio` and `app_file: app.py` from the YAML block at the top of the Space root README. The Space root README is provided at `backend/README.md`; its `app.py` starts Uvicorn on the `PORT` supplied by Spaces and serves Gradio plus FastAPI from that process.
@@ -283,6 +283,7 @@ Copy `backend/.env.example` to `backend/.env` when running from the `backend` di
 | `GROQ_API_KEY` | Optional key for generated analysis and chat. | Empty; fallback responses are used |
 | `ENABLE_SEMANTIC_MODEL` | Load the optional sentence-transformer semantic matcher. | `true` |
 | `CORS_ORIGINS` | Comma-separated allowed browser origins, including the Vercel frontend and local development origin. | `http://localhost:8000,https://contract-iq-xi.vercel.app` |
+| `GRADIO_TRUSTED_ORIGINS` | Comma-separated trusted origins allowed to make requests through the Gradio Space proxy. | `https://contract-iq-xi.vercel.app` |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | JWT lifetime in minutes. | `720` |
 | `PORT` | HTTP port supplied by the hosting platform. | `7860` on Hugging Face; `8000` locally |
 
