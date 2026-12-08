@@ -13,6 +13,10 @@ from app.db import Base, engine
 from app import models  # noqa: F401
 
 
+# Gradio's Space launcher may skip FastAPI lifespan hooks; initialize the schema before serving.
+Base.metadata.create_all(bind=engine)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
