@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 11077)
-Total output lines: 881
-
 import json
 import re
 
@@ -479,7 +476,10 @@ Contract text:
             items.append({
                 "clause": str(item.get("clause", "")).strip() or "Clause text unavailable",
                 "agent_a_argument": str(item.get("agent_a_argument", "")).strip() or "No favorable interpretation identified.",
-             …77 tokens truncated…                "risk_score": self._coerce_score(item.get("risk_score", 50)),
+                "agent_b_argument": str(item.get("agent_b_argument", "")).strip() or "No adverse interpretation identified.",
+                "agreed_risks": self._coerce_string_list(item.get("agreed_risks")),
+                "disputed_interpretations": self._coerce_string_list(item.get("disputed_interpretations")),
+                "risk_score": self._coerce_score(item.get("risk_score", 50)),
                 "verdict": self._normalize_verdict(item.get("verdict")),
                 "negotiation_leverage": (
                     str(item.get("negotiation_leverage", "")).strip()
@@ -877,5 +877,4 @@ Best regards,
         return answer.strip()
 
 llm_service = LLMService()
-
 
