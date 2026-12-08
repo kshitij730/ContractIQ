@@ -1,6 +1,6 @@
 from datetime import datetime
 from pydantic import BaseModel, Field, field_validator
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 class RiskItem(BaseModel):
     category: str
@@ -61,6 +61,7 @@ class OutcomeSimulationItem(BaseModel):
     scenarios: List[OutcomeScenarioItem]
 
 class AnalysisResult(BaseModel):
+    contract_id: Optional[str] = None
     score: int
     risks: List[RiskItem]
     legal_verdicts: List[LegalVerdictItem] = Field(default_factory=list)
@@ -76,10 +77,15 @@ class AnalysisResult(BaseModel):
 class AnalysisResponse(BaseModel):
     analysis: AnalysisResult
 
+class ChatTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=3000)
+
 class ChatRequest(BaseModel):
     question: str
     analysis: AnalysisResult
     user_explanation: Optional[str] = None
+    history: List[ChatTurn] = Field(default_factory=list, max_length=12)
 
 class ChatResponse(BaseModel):
     answer: str
@@ -109,4 +115,5 @@ class TokenResponse(BaseModel):
 
 class GuestSessionResponse(TokenResponse):
     guest_id: str
+
 
