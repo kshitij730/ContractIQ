@@ -22,7 +22,9 @@ class LLMService:
         self.client = None
         if settings.GROQ_API_KEY and settings.GROQ_API_KEY != "your_groq_api_key_here":
             try:
-                self.client = Groq(api_key=settings.GROQ_API_KEY)
+                # Each contract review makes several independent model calls. Avoid
+                # long automatic retry waits when a free-tier rate limit is reached.
+                self.client = Groq(api_key=settings.GROQ_API_KEY, max_retries=0)
                 print("Groq API initialized successfully")
             except Exception as e:
                 print(f"Groq API initialization failed: {e}")
@@ -209,12 +211,12 @@ Clause candidates:
             return self._generate_mock_causal_analyses(risk_data)
 
     def generate_clause_debates(self, contract_text: str, risk_data: dict) -> list[dict]:
-        clause_candidates = self._extract_clause_candidates(contract_text, risk_data)
+        clause_candidates = self._extract_clause_candidates(contract_text, risk_data)[:3]
         if not self.client:
             return self._generate_mock_clause_debates(risk_data)
 
         try:
-            prompt = f"""You are running a structured legal debate between two AI agents analyzing a contract clause.
+            prompt = f"""You are running a concise structured debate about contract clauses.
 
 AGENT A - CLIENT'S LAWYER:
 Argue why this clause PROTECTS the client. Find every favorable interpretation. Use Indian contract law to support your position. Be aggressive in the client's defense.
@@ -229,22 +231,52 @@ After both agents argue, synthesize:
 - Final balanced risk score: 0-100
 - Net recommendation: SIGN / NEGOTIATE / REJECT
 
-Output JSON array of:
+Return one JSON object with an "items" array. Include at most three items, one per clause, and keep every text field to one or two short sentences:
 {{
-  "clause": "<text>",
-  "agent_a_argument": "<client lawyer's position>",
-  "agent_b_argument": "<opposing counsel's position>",
-  "agreed_risks": ["<risk1>"],
-  "disputed_interpretations": ["<point1>"],
-  "risk_score": <0-100>,
-  "verdict": "SIGN|NEGOTIATE|REJECT",
-  "negotiation_leverage": "<what client can demand>"
+  "items": [{{
+    "clause": "<text>",
+    "agent_a_argument": "<client's favorable interpretation>",
+    "agent_b_argument": "<counterparty risk>",
+    "agreed_risks": ["<risk>"],
+    "disputed_interpretations": ["<point>"],
+    "risk_score": 50,
+    "verdict": "SIGN|NEGOTIATE|REJECT",
+    "negotiation_leverage": "<specific request>"
+  }}]
 }}
 
 Clauses to debate:
 {clause_candidates}"""
 
-            content = self._complete_json_prompt(prompt, 1800)
+            debate_schema = {
+                "type": "object",
+                "properties": {
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "clause": {"type": "string"},
+                                "agent_a_argument": {"type": "string"},
+                                "agent_b_argument": {"type": "string"},
+                                "agreed_risks": {"type": "array", "items": {"type": "string"}},
+                                "disputed_interpretations": {"type": "array", "items": {"type": "string"}},
+                                "risk_score": {"type": "integer"},
+                                "verdict": {"type": "string", "enum": ["SIGN", "NEGOTIATE", "REJECT"]},
+                                "negotiation_leverage": {"type": "string"},
+                            },
+                            "required": ["clause", "agent_a_argument", "agent_b_argument", "agreed_risks", "disputed_interpretations", "risk_score", "verdict", "negotiation_leverage"],
+                            "additionalProperties": False,
+                        },
+                    },
+                },
+                "required": ["items"],
+                "additionalProperties": False,
+            }
+            content = self._complete_json_prompt(prompt, 1500, response_format={
+                "type": "json_schema",
+                "json_schema": {"name": "clause_debates", "strict": True, "schema": debate_schema},
+            })
             return self._parse_clause_debates(content)
         except Exception as e:
             print(f"Clause debate error: {e}")
@@ -257,9 +289,7 @@ Clauses to debate:
             return self._generate_mock_memory_insights(clause_candidates, risk_data, has_memory=bool(retrieved_chunks.strip()))
 
         try:
-            insights = []
-            for clause in clause_candidates:
-                prompt = f"""You are ContractIQ's saved-clause comparison assistant. The context below is a small collection of clauses from this user's earlier contract reviews, not a case-law database.
+            prompt = f"""You are ContractIQ's saved-clause comparison assistant. The context below is a small collection of clauses from this user's earlier contract reviews, not a case-law database.
 
 Given a new contract clause, your job is to:
 
@@ -270,26 +300,42 @@ Given a new contract clause, your job is to:
 
 3. Summarize useful drafting patterns in the saved clauses. Do not claim that a court considered a clause or that one party typically wins; the saved clause collection contains no verified case outcomes.
 
-4. OUTPUT:
-{{
-  "clause_type": "<type>",
-  "similar_clauses_found": <integer>,
-  "precedent_summary": "<2-3 sentence insight>",
-  "historical_risk_level": "<critical|high|medium|low>",
-  "winning_party_in_disputes": "unknown",
-  "recommended_modification": "<specific language change>"
-}}
+Return one JSON object with an "items" array, containing one concise insight for each input clause. Each item must include its source clause text and these fields: clause_type, similar_clauses_found, precedent_summary, historical_risk_level, winning_party_in_disputes (always "unknown"), and recommended_modification.
 
 Count only similar saved clauses in the supplied context. If none are present, say so explicitly. Do not invent legal precedents or court outcomes.
 
-Clause:
-{clause}"""
+Clauses:
+{json.dumps(clause_candidates, ensure_ascii=False)}"""
 
-                content = self._complete_json_prompt(prompt, 700)
-                parsed = self._parse_memory_insights(content, clause)
-                if parsed:
-                    insights.append(parsed)
-            return insights
+            memory_schema = {
+                "type": "object",
+                "properties": {
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "clause": {"type": "string"},
+                                "clause_type": {"type": "string"},
+                                "similar_clauses_found": {"type": "integer"},
+                                "precedent_summary": {"type": "string"},
+                                "historical_risk_level": {"type": "string", "enum": ["critical", "high", "medium", "low"]},
+                                "winning_party_in_disputes": {"type": "string", "enum": ["unknown"]},
+                                "recommended_modification": {"type": "string"},
+                            },
+                            "required": ["clause", "clause_type", "similar_clauses_found", "precedent_summary", "historical_risk_level", "winning_party_in_disputes", "recommended_modification"],
+                            "additionalProperties": False,
+                        },
+                    },
+                },
+                "required": ["items"],
+                "additionalProperties": False,
+            }
+            content = self._complete_json_prompt(prompt, 1400, response_format={
+                "type": "json_schema",
+                "json_schema": {"name": "saved_clause_insights", "strict": True, "schema": memory_schema},
+            })
+            return self._parse_memory_insights(content, clause_candidates)
         except Exception as e:
             print(f"Memory insight error: {e}")
             return self._generate_mock_memory_insights(clause_candidates, risk_data, has_memory=bool(retrieved_chunks.strip()))
@@ -467,6 +513,8 @@ Contract text:
 
     def _parse_clause_debates(self, content: str) -> list[dict]:
         parsed = self._parse_json_payload(content, expect_list=True)
+        if isinstance(parsed, dict):
+            parsed = parsed.get("items", [])
         items = []
 
         for item in parsed:
@@ -489,20 +537,26 @@ Contract text:
 
         return items[:8]
 
-    def _parse_memory_insights(self, content: str, clause: str) -> dict | None:
+    def _parse_memory_insights(self, content: str, clauses: list[str]) -> list[dict]:
         parsed = self._parse_json_payload(content, expect_list=False)
         if not isinstance(parsed, dict):
-            return None
+            return []
 
-        return {
-            "clause": clause,
-            "clause_type": str(parsed.get("clause_type", "other")).strip() or "other",
-            "similar_clauses_found": max(0, int(parsed.get("similar_clauses_found", 0) or 0)),
-            "precedent_summary": str(parsed.get("precedent_summary", "")).strip() or "No similar clauses found in the saved library.",
-            "historical_risk_level": self._normalize_severity(parsed.get("historical_risk_level")),
-            "winning_party_in_disputes": self._normalize_memory_winner(parsed.get("winning_party_in_disputes")),
-            "recommended_modification": str(parsed.get("recommended_modification", "")).strip() or "Tighten the clause with objective triggers, caps, and notice periods.",
-        }
+        raw_items = parsed.get("items", [])
+        insights = []
+        for index, item in enumerate(raw_items[:len(clauses)]):
+            if not isinstance(item, dict):
+                continue
+            insights.append({
+                "clause": str(item.get("clause", clauses[index])).strip() or clauses[index],
+                "clause_type": str(item.get("clause_type", "other")).strip() or "other",
+                "similar_clauses_found": max(0, self._coerce_score(item.get("similar_clauses_found", 0))),
+                "precedent_summary": str(item.get("precedent_summary", "")).strip() or "No similar clauses found in the saved library.",
+                "historical_risk_level": self._normalize_severity(item.get("historical_risk_level")),
+                "winning_party_in_disputes": "unknown",
+                "recommended_modification": str(item.get("recommended_modification", "")).strip() or "Tighten the clause with objective triggers, caps, and notice periods.",
+            })
+        return insights
 
     def _parse_outcome_simulation(self, content: str) -> dict:
         parsed = self._parse_json_payload(content, expect_list=False)
@@ -538,15 +592,20 @@ Contract text:
             parsed = json.loads(match.group(0)) if match else ([] if expect_list else {})
         return parsed
 
-    def _complete_json_prompt(self, prompt: str, max_tokens: int) -> str:
-        chat_completion = self.client.chat.completions.create(
-            messages=[
+    def _complete_json_prompt(self, prompt: str, max_tokens: int, response_format: dict | None = None) -> str:
+        request = {
+            "messages": [
                 {"role": "system", "content": "Return only valid JSON. No markdown. No prose outside JSON."},
                 {"role": "user", "content": prompt},
             ],
-            model="openai/gpt-oss-120b",
-            temperature=0.2,
-            max_tokens=max_tokens,
+            "model": "openai/gpt-oss-120b",
+            "temperature": 0.2,
+            "max_tokens": max_tokens,
+        }
+        if response_format:
+            request["response_format"] = response_format
+        chat_completion = self.client.chat.completions.create(
+            **request,
         )
         return chat_completion.choices[0].message.content or "[]"
 
