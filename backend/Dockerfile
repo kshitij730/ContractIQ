@@ -2,7 +2,7 @@ FROM python:3.10-slim
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    PORT=10000 \
+    PORT=7860 \
     HF_HOME=/tmp/huggingface_cache \
     TORCH_HOME=/tmp/torch_cache
 
@@ -24,5 +24,5 @@ COPY app ./app
 COPY main.py ./main.py
 RUN mkdir -p /app/data/uploads
 
-EXPOSE 10000
-CMD ["sh", "-c", "uvicorn main:app --host 0.0.0.0 --port ${PORT:-10000}"]
+EXPOSE 7860
+CMD ["sh", "-c", "uvicorn main:app --host 0.0.0.0 --port ${PORT:-7860}"]

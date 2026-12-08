@@ -4,7 +4,7 @@
 
 > ContractIQ provides preliminary decision support. It is not legal advice, a substitute for a qualified lawyer, or a database of verified court decisions.
 
-**Live app:** [contract-iq-xi.vercel.app](https://contract-iq-xi.vercel.app) · **API:** deployed separately on Render · **Source:** [github.com/kshitij730/ContractIQ](https://github.com/kshitij730/ContractIQ)
+**Live app:** [contract-iq-xi.vercel.app](https://contract-iq-xi.vercel.app) · **API:** [Hugging Face Space](https://kshitij230-contract-iq-api.hf.space) · **Source:** [github.com/kshitij730/ContractIQ](https://github.com/kshitij730/ContractIQ)
 
 ## Contents
 
@@ -14,7 +14,7 @@
 - [Project structure](#project-structure)
 - [Run locally](#run-locally)
 - [Run with Docker](#run-with-docker)
-- [Deploy the backend on Render](#deploy-the-backend-on-render)
+- [Deploy the backend on Hugging Face Spaces](#deploy-the-backend-on-hugging-face-spaces)
 - [Database, search, and retrieval](#database-search-and-retrieval)
 - [API reference](#api-reference)
 - [Configuration](#configuration)
@@ -82,9 +82,9 @@ When `GROQ_API_KEY` is configured, ContractIQ uses Groq to generate explanations
 | Document extraction | pypdf, docTR | Text PDF extraction and OCR fallback for scans/images |
 | Semantic risk matching | sentence-transformers, scikit-learn, PyTorch | Compare contract clauses with configured risk patterns |
 | Optional language model | Groq API | Generate explanations, verdicts, debate, chat, and negotiation drafts |
-| Deployment | Docker, Render, Vercel | Backend API on Render and static frontend on Vercel |
+| Deployment | Docker, Hugging Face Spaces, Vercel | Backend API on Hugging Face Spaces and static frontend on Vercel |
 
-The frontend lives independently in `frontend/` as plain HTML, CSS, and JavaScript. FastAPI can serve these files in the combined local Docker setup; on Render, the API runs independently and Vercel serves the static frontend. There is no React, Next.js, Node.js, or frontend compilation step.
+The frontend lives independently in `frontend/` as plain HTML, CSS, and JavaScript. FastAPI can serve these files in the combined local Docker setup; in production, Hugging Face Spaces runs the backend and Vercel serves the static frontend. There is no React, Next.js, Node.js, or frontend compilation step.
 
 The review history is scoped to the private guest workspace. Select two saved reviews in the left history rail and choose **Compare selected reviews** to open Contract Change Radar. It compares risk categories and score snapshots stored with each analysis; it does not compare the source documents word for word.
 
@@ -93,16 +93,16 @@ The review history is scoped to the private guest workspace. Select two saved re
 ```text
 ContractIQ/
 ├── Dockerfile                       # Combined local image for API and frontend
-├── render.yaml                      # Render Blueprint for the standalone backend API
 ├── docker-compose.yml               # Local container and persistent SQLite volume
-├── vercel.json                      # Static frontend output and Render API proxy
+├── vercel.json                      # Static frontend output and Hugging Face API proxy
 ├── README.md                        # Project guide and deployment instructions
 ├── frontend/                        # Standalone static web application
 │   ├── index.html                    # Single-page application markup
 │   ├── styles.css                    # Responsive interface styles
 │   └── app.js                        # Browser behavior and API calls
 └── backend/
-    ├── Dockerfile                   # Backend-only image used by Render
+    ├── Dockerfile                   # Standalone Hugging Face Docker Space image
+    ├── README.md                    # Hugging Face Space metadata and setup notes
     ├── app/
     │   ├── api/endpoints/
     │   │   ├── analysis.py           # Analyze, chat, search, history, and reports
@@ -168,30 +168,43 @@ docker compose up --build
 
 Open [http://localhost:8000](http://localhost:8000). Stop the container with `docker compose down`; the database volume is retained. `docker compose down -v` also removes the stored database and uploaded data.
 
+## Deploy the backend on Hugging Face Spaces
+
+The backend is a standalone Docker Space in the Hugging Face repository [kshitij230/contract-iq-api](https://huggingface.co/spaces/kshitij230/contract-iq-api). Its own `backend/README.md` contains Docker Space metadata, and `backend/Dockerfile` listens on port `7860`. The semantic matcher loads `all-MiniLM-L6-v2` on CPU; Hugging Face's CPU Basic hardware is listed with 16 GB RAM and 2 vCPU in the [Spaces hardware overview](https://huggingface.co/docs/hub/en/spaces-overview). The root GitHub README remains a regular project guide; when deploying, copy the contents of `backend/` to the root of the Space repository.
+
+### Update the existing Space
+
+1. Create a **Docker Space** named `contract-iq-api` under the `kshitij230` account if it does not already exist. If you already have a Space for this API, use that repository instead.
+2. Clone the Space repository:
+
+   ```powershell
+   git clone https://huggingface.co/spaces/kshitij230/contract-iq-api contract-iq-api-space
+   ```
+
+3. Copy the contents of this project's `backend/` directory into the cloned Space directory. Ensure the Space root contains `README.md`, `Dockerfile`, `main.py`, `requirements.txt`, and `app/`. Keep the Space's `.git` directory.
+4. From the cloned Space directory, commit and push the backend files:
+
+   ```powershell
+   git add -A
+   git commit -m "Deploy ContractIQ backend with semantic matching"
+   git push
+   ```
+
+   If Git prompts for credentials, use your Hugging Face username and a Hugging Face access token with write permission as the password.
+5. In the Space's **Settings → Variables and secrets**, set `SECRET_KEY` to a long random value, add `GROQ_API_KEY` for generated explanations/chat, and set `ENABLE_SEMANTIC_MODEL=true`. Add `CORS_ORIGINS=https://contract-iq-xi.vercel.app` if the API is also called directly from that browser origin.
+6. Wait for the Docker build, then verify `/health` and `/docs` on the Space URL.
+
+Hugging Face Docker Spaces read `sdk: docker` and `app_port: 7860` from the YAML block at the top of the Space root README; `app_file` is not needed for Docker. The Space root README is provided at `backend/README.md`.
+
 ## Deploy the frontend on Vercel
 
-The frontend is static HTML, CSS, and JavaScript in `frontend/`. The root `vercel.json` disables Next.js framework detection and build/install commands, then publishes that directory directly. It also rewrites `/static/*` asset requests to the files in the output directory and proxies `/api/*` requests to the Render backend. No React or Node build is required.
+The frontend is static HTML, CSS, and JavaScript in `frontend/`. The root `vercel.json` disables framework detection and build/install commands, publishes that directory directly, rewrites `/static/*` asset requests, and forwards `/api/*` to `https://kshitij230-contract-iq-api.hf.space`. No React or Node build is required.
 
-Connect this GitHub repository to Vercel with the repository root as the project root, then redeploy. The Vercel project should use the committed `vercel.json`; no custom build command or environment variable is needed. The browser calls `/api/v1`, and the Vercel rewrite forwards that request to `https://contractiq-api.onrender.com`.
-
-## Deploy the backend on Render
-
-The backend runs as a standalone Docker web service on Render. The `render.yaml` Blueprint sets the service root to `backend/`, builds `backend/Dockerfile`, and uses `/health` as its health check. The frontend remains a separate static Vercel deployment.
-
-### Deploy from the Blueprint
-
-1. Push this repository to GitHub.
-2. In Render, choose **New → Blueprint** and connect `kshitij730/ContractIQ`.
-3. Render reads `render.yaml` and creates the `contractiq-api` web service. Confirm the service deploys successfully.
-4. In Render service settings, set `GROQ_API_KEY` if you want model-generated responses. `SECRET_KEY` is generated by the Blueprint. The free-tier Blueprint disables the optional sentence-transformer model to stay within its 512 MiB memory limit; deterministic risk checks and Groq-powered explanations remain enabled. Set `ENABLE_SEMANTIC_MODEL=true` only on a service with enough memory.
-5. Verify `https://contractiq-api.onrender.com/health` returns `{"status":"healthy","service":"ContractIQ"}` and `/docs` loads the API documentation.
-6. Deploy or redeploy the Vercel frontend. Its committed rewrite sends `/api/*` requests to the Render API.
-
-If the Render service gets a different URL, update the `/api/:path*` destination in `vercel.json` to that service's `https://<service-name>.onrender.com/api/:path*` URL, then push and redeploy Vercel.
+Connect this GitHub repository to Vercel with the repository root as the project root, then deploy or redeploy. The committed `vercel.json` supplies the build settings and API rewrite; no environment variable is needed. The browser calls `/api/v1`, and Vercel forwards it to the Hugging Face Space.
 
 ### Database persistence
 
-The default SQLite database is suitable for a quick demo, but Render's service filesystem is ephemeral, so saved reviews can be lost on restart or redeploy. For persistent history, attach a Render persistent disk to a paid service and set `DATABASE_URL=sqlite:////var/data/contractiq.db` with the disk mounted at `/var/data`, or configure a managed PostgreSQL database and use its connection string. Do not rely on the default container filesystem for durable user records.
+The default SQLite database stores guest workspaces and review history. The Space's regular filesystem is not persistent across restarts. For durable history, attach persistent storage to the Space at `/data`, then set `DATABASE_URL=sqlite:////data/contractiq.db` and `UPLOAD_FOLDER=/data/uploads` in its variables. Do not rely on the default container filesystem for durable user records.
 
 ## Database, search, and retrieval
 
@@ -268,17 +281,17 @@ Copy `backend/.env.example` to `backend/.env` when running from the `backend` di
 | `DATABASE_URL` | SQLAlchemy connection URL. SQLite is configured by default. | `sqlite:///./contractiq.db` |
 | `UPLOAD_FOLDER` | Temporary upload directory; source files are removed after processing. | `data/uploads` |
 | `GROQ_API_KEY` | Optional key for generated analysis and chat. | Empty; fallback responses are used |
-| `ENABLE_SEMANTIC_MODEL` | Load the optional sentence-transformer semantic matcher. | `true` locally; `false` in the Render free-tier Blueprint |
+| `ENABLE_SEMANTIC_MODEL` | Load the optional sentence-transformer semantic matcher. | `true` |
 | `CORS_ORIGINS` | Comma-separated allowed browser origins. The UI is served same-origin by default. | `http://localhost:8000` |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | JWT lifetime in minutes. | `720` |
-| `PORT` | HTTP port supplied by the hosting platform. | `10000` on Render; `8000` locally |
+| `PORT` | HTTP port supplied by the hosting platform. | `7860` on Hugging Face; `8000` locally |
 
 ## Data handling and limitations
 
 - Uploaded files are temporary and deleted after analysis. Extracted contract text, analysis JSON, and clause chunks are stored for review history and search.
 - When `GROQ_API_KEY` is configured, contract content and analysis context are sent to the Groq API for generated responses. Review the provider's terms before using confidential documents.
-- Without a Groq key, the application uses local fallback responses. When enabled, the semantic risk model downloads weights on first start; OCR models may download when scans are processed. The Render free-tier Blueprint disables semantic matching to avoid exceeding its memory limit.
-- SQLite suits a small, single-instance demonstration. Render's default container filesystem is ephemeral. For durable history, higher concurrency, or multiple service instances, use a persistent disk or managed database and shared object storage.
+- Without a Groq key, the application uses local fallback responses. The semantic risk model downloads weights on first start; OCR models may download when scans are processed.
+- SQLite suits a small, single-instance demonstration. Hugging Face Space container storage is not persistent by default. For durable history, configure persistent storage or an external managed database and shared object storage.
 - Risk scores, dispute probabilities, financial estimates, generated legal analysis, and negotiation suggestions are not calibrated legal conclusions. Verify important findings with a qualified lawyer.
 - New tables are initialized from SQLAlchemy models at startup. If a later release changes existing table columns, add and run a database migration.
 
@@ -287,12 +300,12 @@ Copy `backend/.env.example` to `backend/.env` when running from the `backend` di
 | Symptom | Check |
 | --- | --- |
 | `401 Unauthorized` | The browser automatically requests a fresh guest token. Check API availability if workspace startup continues to fail. |
-| Clause search or follow-up reports `404` | Vercel forwards API calls to Render. Check that the Render service deployed the current GitHub commit and includes `/api/v1/search`, `/api/v1/chat`, and guest-session routes. Chat can give a limited answer from the open review while the endpoint is unavailable; saved-clause retrieval and full AI follow-ups require the updated API. |
+| Clause search or follow-up reports `404` | Vercel forwards API calls to the Hugging Face Space. Confirm the Space contains the current backend files and includes `/api/v1/search`, `/api/v1/chat`, and guest-session routes. Chat can give a limited answer from the open review while the endpoint is unavailable; saved-clause retrieval and full AI follow-ups require the updated API. |
 | Text extraction fails | Confirm the file is PDF, PNG, JPG/JPEG, or TXT and under 15 MB. Scans need legible text and OCR model availability. |
 | Semantic matching is unavailable | Check that model dependencies installed successfully and the runtime can download model weights. Rule-based checks remain available. |
 | LLM output uses fallback text | Set a valid `GROQ_API_KEY`; fallback responses are expected without it. |
-| Saved reviews disappear after a Render restart | The default filesystem is ephemeral. Attach a persistent disk or configure managed PostgreSQL, then set `DATABASE_URL` accordingly. |
-| Render API does not start | Check Render deploy logs, confirm the service uses `backend/` as its root directory, and verify `/health` responds after startup. |
+| Saved reviews disappear after a Space restart | The default filesystem is not persistent. Attach persistent storage at `/data` or configure an external database, then set `DATABASE_URL` accordingly. |
+| Hugging Face Space does not start | Confirm its root README has `sdk: docker` and `app_port: 7860`, the root has `Dockerfile`, and the container starts on port `7860`. |
 
 ## Author
 
