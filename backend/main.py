@@ -1,6 +1,6 @@
 from contextlib import asynccontextmanager
 
-from fastapi import Request
+from fastapi import FastAPI, Request
 from gradio import Server
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
