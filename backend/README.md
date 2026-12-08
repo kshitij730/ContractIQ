@@ -14,7 +14,7 @@ FastAPI backend for ContractIQ's contract review, semantic risk matching, saved-
 
 ## Space configuration
 
-This repository is the `backend/` directory deployed at the root of a Hugging Face Gradio Space. The Gradio SDK runs `app.py`, which mounts a small Space status page onto the existing FastAPI application. FastAPI routes such as `/api/v1/*`, `/health`, and `/docs` remain available on the same service. No Dockerfile is required.
+This repository is the `backend/` directory deployed at the root of a Hugging Face Gradio Space. This Space runs ContractIQ as a Gradio Server, which is a FastAPI-compatible server. The app uses Gradio's native `app.launch()` lifecycle to serve the existing FastAPI routes on Hugging Face's public port. Routes such as `/api/v1/*`, `/health`, and `/docs` remain available. Do not add a separate Uvicorn startup command. No Dockerfile is required.
 
 Set these values in **Space Settings → Variables and secrets**:
 
@@ -25,7 +25,7 @@ Set these values in **Space Settings → Variables and secrets**:
 - `DATABASE_URL`: optional SQLAlchemy URL. Defaults to a local SQLite database.
 - `UPLOAD_FOLDER`: optional upload path. Uploaded source documents are removed after analysis.
 
-After the Space starts, check the Space home page, `/health`, and `/docs`. The Vercel frontend forwards its `/api/*` requests to this Space.
+After the Space starts, check the Space home page, `/health`, and `/docs`. The Space launcher starts `app.py` once; no extra server process or port configuration is needed. The Vercel frontend forwards its `/api/*` requests to this Space.
 
 ## Local backend run
 
