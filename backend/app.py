@@ -101,7 +101,11 @@ with gr.Blocks(title="ContractIQ API") as space_ui:
     )
 
 
-# Hugging Face enables Gradio SSR, which starts a Node server on port 7860.\n# Uvicorn owns the Space port, so disable SSR to avoid the Node/Uvicorn bind conflict.\nspace_app = gr.mount_gradio_app(\n    fastapi_app, space_ui, path="/", ssr_mode=False\n)
+# Hugging Face enables Gradio SSR, which starts a Node server on port 7860.
+# Uvicorn owns the Space port, so disable SSR to avoid the Node/Uvicorn bind conflict.
+space_app = gr.mount_gradio_app(
+    fastapi_app, space_ui, path="/", ssr_mode=False
+)
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", "7860"))
