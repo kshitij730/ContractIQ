@@ -82,7 +82,7 @@ When `GROQ_API_KEY` is configured, ContractIQ uses Groq to generate explanations
 | Document extraction | pypdf, docTR | Text PDF extraction and OCR fallback for scans/images |
 | Semantic risk matching | sentence-transformers, scikit-learn, PyTorch | Compare contract clauses with configured risk patterns |
 | Optional language model | Groq API | Generate explanations, verdicts, debate, chat, and negotiation drafts |
-| Deployment | Docker, Hugging Face Spaces, Vercel | Backend API on Hugging Face Spaces and static frontend on Vercel |
+| Deployment | Hugging Face Gradio Spaces, Vercel, Docker for local use | FastAPI backend on Hugging Face Spaces and static frontend on Vercel |
 
 The frontend lives independently in `frontend/` as plain HTML, CSS, and JavaScript. FastAPI can serve these files in the combined local Docker setup; in production, Hugging Face Spaces runs the backend and Vercel serves the static frontend. There is no React, Next.js, Node.js, or frontend compilation step.
 
@@ -101,7 +101,7 @@ ContractIQ/
 │   ├── styles.css                    # Responsive interface styles
 │   └── app.js                        # Browser behavior and API calls
 └── backend/
-    ├── Dockerfile                   # Standalone Hugging Face Docker Space image
+    ├── app.py                       # Gradio Space entry point for FastAPI
     ├── README.md                    # Hugging Face Space metadata and setup notes
     ├── app/
     │   ├── api/endpoints/
@@ -170,19 +170,19 @@ Open [http://localhost:8000](http://localhost:8000). Stop the container with `do
 
 ## Deploy the backend on Hugging Face Spaces
 
-The backend is a standalone Docker Space in the Hugging Face repository [kshitij230/contract-iq-api](https://huggingface.co/spaces/kshitij230/contract-iq-api). Its own `backend/README.md` contains Docker Space metadata, and `backend/Dockerfile` listens on port `7860`. The semantic matcher loads `all-MiniLM-L6-v2` on CPU; Hugging Face's CPU Basic hardware is listed with 16 GB RAM and 2 vCPU in the [Spaces hardware overview](https://huggingface.co/docs/hub/en/spaces-overview). The root GitHub README remains a regular project guide; when deploying, copy the contents of `backend/` to the root of the Space repository.
+The backend runs in a Hugging Face **Gradio SDK Space** without a Dockerfile. `backend/app.py` mounts a small Space status page onto the existing FastAPI service, so the API endpoints remain available alongside the Space UI. The semantic matcher loads `all-MiniLM-L6-v2` on CPU. When deploying, copy the contents of `backend/` to the root of the Space repository.
 
 ### Update the existing Space
 
-1. Create a **Docker Space** named `contract-iq-api` under the `kshitij230` account if it does not already exist. If you already have a Space for this API, use that repository instead.
+1. Create a **Gradio Space** named `contract-iq-api` under the `kshitij230` account if it does not already exist. If you already have a Space for this API, use that repository instead. Available hardware and current limits are shown in the Space hardware selector.
 2. Clone the Space repository:
 
    ```powershell
    git clone https://huggingface.co/spaces/kshitij230/contract-iq-api contract-iq-api-space
    ```
 
-3. Copy the contents of this project's `backend/` directory into the cloned Space directory. Ensure the Space root contains `README.md`, `Dockerfile`, `main.py`, `requirements.txt`, and `app/`. Keep the Space's `.git` directory.
-4. From the cloned Space directory, commit and push the backend files:
+3. Copy the contents of this project's `backend/` directory into the cloned Space directory. Ensure the Space root contains `README.md`, `app.py`, `main.py`, `requirements.txt`, and `app/`. Keep the Space's `.git` directory. The Space README frontmatter must say `sdk: gradio` and `app_file: app.py`.
+4. From the cloned Space directory, commit and push the backend files. This updates the Space SDK configuration and starts a Gradio build; no Docker SDK or Dockerfile is needed:
 
    ```powershell
    git add -A
@@ -192,9 +192,9 @@ The backend is a standalone Docker Space in the Hugging Face repository [kshitij
 
    If Git prompts for credentials, use your Hugging Face username and a Hugging Face access token with write permission as the password.
 5. In the Space's **Settings → Variables and secrets**, set `SECRET_KEY` to a long random value, add `GROQ_API_KEY` for generated explanations/chat, and set `ENABLE_SEMANTIC_MODEL=true`. Add `CORS_ORIGINS=https://contract-iq-xi.vercel.app` if the API is also called directly from that browser origin.
-6. Wait for the Docker build, then verify `/health` and `/docs` on the Space URL.
+6. Wait for the Gradio build, then verify the Space home page, `/health`, and `/docs` on the Space URL.
 
-Hugging Face Docker Spaces read `sdk: docker` and `app_port: 7860` from the YAML block at the top of the Space root README; `app_file` is not needed for Docker. The Space root README is provided at `backend/README.md`.
+Hugging Face reads `sdk: gradio` and `app_file: app.py` from the YAML block at the top of the Space root README. The Space root README is provided at `backend/README.md`; its `app.py` starts Uvicorn on the `PORT` supplied by Spaces and serves Gradio plus FastAPI from that process.
 
 ## Deploy the frontend on Vercel
 
@@ -305,9 +305,10 @@ Copy `backend/.env.example` to `backend/.env` when running from the `backend` di
 | Semantic matching is unavailable | Check that model dependencies installed successfully and the runtime can download model weights. Rule-based checks remain available. |
 | LLM output uses fallback text | Set a valid `GROQ_API_KEY`; fallback responses are expected without it. |
 | Saved reviews disappear after a Space restart | The default filesystem is not persistent. Attach persistent storage at `/data` or configure an external database, then set `DATABASE_URL` accordingly. |
-| Hugging Face Space does not start | Confirm its root README has `sdk: docker` and `app_port: 7860`, the root has `Dockerfile`, and the container starts on port `7860`. |
+| Hugging Face Space does not start | Confirm its root README has `sdk: gradio` and `app_file: app.py`, and that the Space root contains `app.py`, `main.py`, `requirements.txt`, and `app/`. Review the Gradio build logs for dependency or model download errors. |
 
 ## Author
 
 Built by [Kshitij Sharma](https://github.com/kshitij730).
+
 
