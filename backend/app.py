@@ -1,4 +1,4 @@
-"""Start ContractIQ with Gradio's Hugging Face Space lifecycle."""
+"""Launch the ContractIQ Gradio Server API on Hugging Face Spaces."""
 
 import os
 import threading
@@ -10,30 +10,17 @@ try:
 except ImportError:
     pass
 
-import gradio as gr
-
 from main import app as api_app
 
 
-with gr.Blocks(title="ContractIQ API", mode="server") as demo:
-    gr.Markdown(
-        """
-        # ContractIQ API
-        Contract review and semantic search API.
-
-        - [Health check](/health)
-        - [API documentation](/docs)
-        """
-    )
-
-
 if __name__ == "__main__":
-    demo.launch(
-        _app=api_app,
+    # main.app is a gradio.Server (FastAPI subclass) with the ContractIQ
+    # routes already registered. Launch it directly so the API routes remain
+    # reachable through the Hugging Face Space proxy.
+    api_app.launch(
         server_name="0.0.0.0",
         server_port=int(os.environ.get("PORT", "7860")),
         prevent_thread_lock=True,
     )
-    # The Space hot-reload runner uses interactive mode; keep the process alive
-    # after Gradio has started its Python server and Node proxy.
+    # Keep the Space process alive after Gradio starts its server and proxy.
     threading.Event().wait()
