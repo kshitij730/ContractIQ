@@ -68,7 +68,9 @@ function negotiationDraft(risks) {
 async function api(path, options = {}, retried = false) {
   const response = await fetch(`${API}${path}`, { ...options, headers: { ...headers(), ...(options.headers || {}) } });
   if (response.status === 204) return null;
-  const data = await response.json().catch(() => ({}));
+  const responseText = await response.text();
+  let data = {};
+  try { data = responseText ? JSON.parse(responseText) : {}; } catch { /* Keep non-JSON responses for useful diagnostics below. */ }
   if (response.status === 401 && !retried && path !== "/auth/guest") {
     token = "";
     localStorage.removeItem(TOKEN_KEY);
@@ -76,8 +78,10 @@ async function api(path, options = {}, retried = false) {
     return api(path, options, true);
   }
   if (!response.ok) {
-    const detail = data.detail || data.message;
-    const error = new Error(response.status === 404 ? (detail || "This feature is not available on the connected API yet. Redeploy the Hugging Face Space from the latest GitHub commit, then refresh this page.") : (detail || `The API request failed (${response.status}). Please try again.`));
+    const rawDetail = responseText.trim();
+    const plainDetail = rawDetail && !rawDetail.startsWith("<") ? rawDetail.slice(0, 400) : "";
+    const detail = data.detail || data.message || plainDetail;
+    const error = new Error(response.status === 404 ? (detail || "This feature is not available on the connected API yet. Redeploy the Hugging Face Space from the latest GitHub commit, then refresh this page.") : (detail || `The API request to ${path} failed (${response.status} ${response.statusText || "error"}). Check the Hugging Face Space logs.`));
     error.status = response.status;
     throw error;
   }
