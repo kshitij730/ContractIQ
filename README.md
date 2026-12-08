@@ -42,7 +42,7 @@
 - Compare any two saved reviews with Contract Change Radar to see score movement and newly flagged, cleared, and continuing risk categories.
 - Copy a focused negotiation email draft built from the distinct risk categories in the review.
 - Search saved clauses by words or phrases and review related drafting suggestions.
-- Ask follow-up questions about the current analysis and retrieve related clauses from the user's saved library.
+- Ask multi-turn follow-up questions in a chat-style interface. Answers can use the uploaded contract's extracted text, flagged clauses, saved-library matches, and earlier turns in the conversation.
 - Download a PDF report.
 
 ### Structured analysis
