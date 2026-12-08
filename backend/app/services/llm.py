@@ -1,3 +1,6 @@
+Warning: truncated output (original token count: 11060)
+Total output lines: 875
+
 import json
 import re
 
@@ -409,7 +412,7 @@ Contract text:
             return (chat_completion.choices[0].message.content or "I could not form an answer from this contract. Try asking about a specific clause or phrase.").strip()
         except Exception as e:
             print(f"Groq API chat error: {e}")
-            return self._generate_mock_chat_answer(question, analysis)
+            return self._generate_mock_chat_answer(question, analysis, reason="provider_error")
 
     def _parse_legal_verdicts(self, content: str) -> list[dict]:
         try:
@@ -474,9 +477,7 @@ Contract text:
             items.append({
                 "clause": str(item.get("clause", "")).strip() or "Clause text unavailable",
                 "agent_a_argument": str(item.get("agent_a_argument", "")).strip() or "No favorable interpretation identified.",
-                "agent_b_argument": str(item.get("agent_b_argument", "")).strip() or "No adverse interpretation identified.",
-                "agreed_risks": self._coerce_string_list(item.get("agreed_risks")),
-                "disputed_interpretations": self._coerce_string_list(item.get("disputed_interpretations")),
+                "…60 tokens truncated…self._coerce_string_list(item.get("disputed_interpretations")),
                 "risk_score": self._coerce_score(item.get("risk_score", 50)),
                 "verdict": self._normalize_verdict(item.get("verdict")),
                 "negotiation_leverage": str(item.get("negotiation_leverage", "")).strip() or "Seek clarifying language and better risk allocation.",
@@ -819,7 +820,7 @@ Best regards,
             ],
         }
 
-    def _generate_mock_chat_answer(self, question: str, analysis: dict) -> str:
+    def _generate_mock_chat_answer(self, question: str, analysis: dict, reason: str = "not_configured") -> str:
         words = set(re.findall(r"[a-z0-9$]+", question.lower()))
         stop_words = {"what", "which", "when", "where", "would", "could", "should", "does", "this", "that", "with", "from", "have", "about", "explain", "tell", "please", "contract", "clause", "mean"}
         keywords = words - stop_words
@@ -850,7 +851,10 @@ Best regards,
         if not selected and risks and (not keywords or any(term in question.lower() for term in ("overall", "biggest risk", "summarize", "summary"))):
             selected = ranked_risks[:1]
 
-        answer = "AI chat is not configured, so this is a basic lookup from the review rather than a generated answer. Add a valid GROQ_API_KEY to enable conversational answers.\n\n"
+        if reason == "provider_error":
+            answer = "The Groq chat request failed, so this is a basic lookup from the review instead of a generated answer. Check the Hugging Face Space runtime logs and confirm the GROQ_API_KEY is valid and has available quota.\n\n"
+        else:
+            answer = "AI chat is not configured, so this is a basic lookup from the review rather than a generated answer. Add a GROQ_API_KEY secret to the Hugging Face Space to enable conversational answers.\n\n"
         if selected:
             for risk in selected:
                 answer += f"{risk.get('category', 'Finding')} ({risk.get('severity', 'review needed')}): {risk.get('finding', 'No clause text was stored for this finding.')}\n"
