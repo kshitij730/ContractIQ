@@ -354,45 +354,59 @@ Contract text:
             print(f"Outcome simulation error: {e}")
             return self._generate_mock_outcome_simulation(risk_data)
 
-    def answer_contract_question(self, question: str, analysis: dict, user_explanation: str = "") -> str:
-        """Answer follow-up questions using the user's specific analysis context."""
+    def answer_contract_question(
+        self,
+        question: str,
+        analysis: dict,
+        user_explanation: str = "",
+        history: list[dict] | None = None,
+    ) -> str:
+        """Answer the latest message from the active contract and conversation context."""
         if not self.client:
             return self._generate_mock_chat_answer(question, analysis)
 
         try:
-            prompt = f"""Answer this follow-up question about a contract analysis.
-
-User expectation:
-{user_explanation or "Not provided"}
-
-Analysis context:
-- Safety score: {analysis.get('score')}/100
-- Contract summary: {analysis.get('contract_summary')}
-- Risks: {analysis.get('risks', [])}
-- Self-reflective legal verdicts: {analysis.get('legal_verdicts', [])}
-- Causal analyses: {analysis.get('causal_analyses', [])}
-- Clause debates: {analysis.get('clause_debates', [])}
-- Memory insights: {analysis.get('memory_insights', [])}
-- Outcome simulation: {analysis.get('outcome_simulation')}
-- AI assessment: {analysis.get('explanation')}
-- Negotiation draft: {analysis.get('negotiation_email')}
-- Related clauses from the user's saved library (not legal precedents): {analysis.get('retrieved_clauses', [])}
-
-Question:
-{question}
-
-Give a direct, practical answer in plain English. Stay grounded in the analysis and retrieved clause context. Do not present saved user clauses as legal precedents. If the user asks for legal certainty, remind them this is informational and not a substitute for a lawyer."""
-
+            context = {
+                "user_priorities": user_explanation or "Not provided",
+                "contract_summary": analysis.get("contract_summary"),
+                "safety_score": analysis.get("score"),
+                "contract_text": str(analysis.get("contract_text", ""))[:18000],
+                "flagged_risks": analysis.get("risks", []),
+                "legal_verdicts": analysis.get("legal_verdicts", []),
+                "causal_analyses": analysis.get("causal_analyses", []),
+                "outcome_simulation": analysis.get("outcome_simulation"),
+                "related_saved_clauses": analysis.get("retrieved_clauses", []),
+            }
             chat_completion = self.client.chat.completions.create(
                 messages=[
-                    {"role": "system", "content": "You are a careful contract analysis assistant. Stay grounded in the provided analysis context."},
-                    {"role": "user", "content": prompt},
+                    {
+                        "role": "system",
+                        "content": (
+                            "You are ContractIQ, a conversational assistant for the user's uploaded contract. "
+                            "Answer the latest question directly and specifically; never paste a generic overview "
+                            "or repeat the top risks unless the question asks for them. Use the contract text, "
+                            "analysis, and prior turns to resolve references such as 'that clause'. When possible, "
+                            "quote a short exact phrase and explain what it means for the user's stated priorities. "
+                            "If the contract does not contain enough evidence, say what is missing instead of guessing. "
+                            "Separate what the contract says from your suggestion. Saved clauses are examples from the "
+                            "user's library, not legal precedents. Keep answers readable and focused. Do not claim to "
+                            "be a lawyer or give certainty about legal outcomes.\n\n"
+                            "ACTIVE CONTRACT CONTEXT (JSON):\n"
+                            + json.dumps(context, ensure_ascii=False, default=str)
+                        ),
+                    },
+                    *[
+                        {"role": item["role"], "content": item["content"][:3000]}
+                        for item in (history or [])[-10:]
+                        if item.get("role") in {"user", "assistant"} and item.get("content")
+                    ],
+                    {"role": "user", "content": question},
                 ],
                 model="openai/gpt-oss-120b",
-                temperature=0.4,
-                max_tokens=700,
+                temperature=0.25,
+                max_tokens=1000,
             )
-            return chat_completion.choices[0].message.content
+            return (chat_completion.choices[0].message.content or "I could not form an answer from this contract. Try asking about a specific clause or phrase.").strip()
         except Exception as e:
             print(f"Groq API chat error: {e}")
             return self._generate_mock_chat_answer(question, analysis)
@@ -806,31 +820,53 @@ Best regards,
         }
 
     def _generate_mock_chat_answer(self, question: str, analysis: dict) -> str:
-        question_lower = question.lower()
+        words = set(re.findall(r"[a-z0-9$]+", question.lower()))
+        stop_words = {"what", "which", "when", "where", "would", "could", "should", "does", "this", "that", "with", "from", "have", "about", "explain", "tell", "please", "contract", "clause", "mean"}
+        keywords = words - stop_words
+        aliases = {
+            "payment": {"pay", "paid", "invoice", "net", "cash", "fee", "due"},
+            "termination": {"terminate", "termination", "cancel", "notice", "end", "exit"},
+            "liability": {"liable", "liability", "indemnity", "indemnify", "damages", "cap"},
+            "intellectual property": {"ip", "copyright", "ownership", "tools", "templates", "preexisting"},
+        }
+
+        def relevance(item: dict, text_fields: list[str]) -> int:
+            haystack = " ".join(str(item.get(field, "")) for field in text_fields).lower()
+            tokens = set(re.findall(r"[a-z0-9$]+", haystack))
+            score = len(keywords & tokens)
+            category = str(item.get("category", item.get("clause_type", ""))).lower()
+            for name, related in aliases.items():
+                if name in category and keywords & related:
+                    score += 3
+            return score
+
         risks = analysis.get("risks", [])
+        ranked_risks = sorted(
+            risks,
+            key=lambda risk: relevance(risk, ["category", "finding", "expectation_check"]),
+            reverse=True,
+        )
+        selected = [risk for risk in ranked_risks if relevance(risk, ["category", "finding", "expectation_check"]) > 0][:2]
+        if not selected and risks and (not keywords or any(term in question.lower() for term in ("overall", "biggest risk", "summarize", "summary"))):
+            selected = ranked_risks[:1]
 
-        if not risks:
-            return "I do not see specific risks in the current analysis. You can still ask about payment, termination, liability, IP ownership, or any clause you want to double-check."
+        answer = "AI chat is not configured, so this is a basic lookup from the review rather than a generated answer. Add a valid GROQ_API_KEY to enable conversational answers.\n\n"
+        if selected:
+            for risk in selected:
+                answer += f"{risk.get('category', 'Finding')} ({risk.get('severity', 'review needed')}): {risk.get('finding', 'No clause text was stored for this finding.')}\n"
+                if risk.get("expectation_check"):
+                    answer += f"Compared with your priority: {risk['expectation_check']}\n"
+                answer += f"Possible next step: clarify or negotiate this point—{risk.get('finding', '')[:240]}\n\n"
+        else:
+            answer += "I couldn't match that question to a specific flagged finding in this review. Try naming the clause topic or quoting a phrase from the agreement."
 
-        matching_risks = [
-            risk for risk in risks
-            if risk.get("category", "").lower() in question_lower
-            or any(word in risk.get("finding", "").lower() for word in question_lower.split() if len(word) > 4)
-        ]
-        selected = matching_risks[:2] or risks[:2]
-
-        answer = "Based on this contract analysis, the most relevant point is:\n\n"
-        for risk in selected:
-            answer += f"- {risk.get('category')} ({risk.get('severity')}): {risk.get('finding')}\n"
-            answer += f"  Reality check: {risk.get('expectation_check', 'Review needed')}\n"
-
-        answer += "\nPractical next step: ask for narrower, clearer wording before signing. This is informational, not formal legal advice."
         retrieved = analysis.get("retrieved_clauses", [])
-        if retrieved:
-            answer += "\n\nRelated clauses in your saved library:\n"
-            for item in retrieved[:3]:
-                answer += f"- {item.get('clause_type', 'Clause')} ({item.get('file_name', 'saved review')}): {item.get('text', '')[:240]}\n"
-        return answer
+        relevant_saved = sorted(retrieved, key=lambda item: relevance(item, ["clause_type", "text", "recommendation"]), reverse=True)
+        if relevant_saved and relevance(relevant_saved[0], ["clause_type", "text", "recommendation"]) > 0:
+            item = relevant_saved[0]
+            answer += f"\nRelated example from your saved reviews (not legal precedent): {item.get('text', '')[:300]}"
+        return answer.strip()
 
 llm_service = LLMService()
+
 
