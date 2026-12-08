@@ -21,6 +21,7 @@ if __name__ == "__main__":
         server_name="0.0.0.0",
         server_port=int(os.environ.get("PORT", "7860")),
         prevent_thread_lock=True,
+        trusted_origins=["https://contract-iq-xi.vercel.app"],
     )
     # Keep the Space process alive after Gradio starts its server and proxy.
     threading.Event().wait()
