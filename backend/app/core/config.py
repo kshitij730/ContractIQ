@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     SECRET_KEY: str = "change-me-before-production"
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 12
-    CORS_ORIGINS: List[str] = ["http://localhost:8000"]
+    CORS_ORIGINS: List[str] = ["http://localhost:8000", "https://contract-iq-xi.vercel.app"]
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
