@@ -3,8 +3,8 @@ title: ContractIQ API
 emoji: ⚖️
 colorFrom: indigo
 colorTo: blue
-sdk: docker
-app_port: 7860
+sdk: gradio
+app_file: app.py
 pinned: false
 ---
 
@@ -14,7 +14,7 @@ FastAPI backend for ContractIQ's contract review, semantic risk matching, saved-
 
 ## Space configuration
 
-This repository is the `backend/` directory deployed at the root of a Hugging Face Docker Space. The Dockerfile listens on port `7860`. No `app.py` or `app_file` is required for Docker Spaces.
+This repository is the `backend/` directory deployed at the root of a Hugging Face Gradio Space. The Gradio SDK runs `app.py`, which mounts a small Space status page onto the existing FastAPI application. FastAPI routes such as `/api/v1/*`, `/health`, and `/docs` remain available on the same service. No Dockerfile is required.
 
 Set these values in **Space Settings → Variables and secrets**:
 
@@ -25,7 +25,7 @@ Set these values in **Space Settings → Variables and secrets**:
 - `DATABASE_URL`: optional SQLAlchemy URL. Defaults to a local SQLite database.
 - `UPLOAD_FOLDER`: optional upload path. Uploaded source documents are removed after analysis.
 
-After the Space starts, check `/health` and `/docs`. The Vercel frontend forwards its `/api/*` requests to this Space.
+After the Space starts, check the Space home page, `/health`, and `/docs`. The Vercel frontend forwards its `/api/*` requests to this Space.
 
 ## Local backend run
 
@@ -35,4 +35,5 @@ Install `requirements.txt`, set environment variables, then run:
 uvicorn main:app --host 0.0.0.0 --port 7860
 ```
 
-The sentence-transformer model is downloaded from Hugging Face on first startup and initialized on CPU. The Space's default CPU Basic hardware provides 16 GB RAM and 2 vCPU according to the [Spaces hardware overview](https://huggingface.co/docs/hub/en/spaces-overview).
+The sentence-transformer model is downloaded from Hugging Face on first startup and initialized on CPU. Startup can take a few minutes while Python dependencies and the model load. The Space's local SQLite database is ephemeral unless persistent storage is configured.
+
