@@ -3,6 +3,13 @@
 import os
 import threading
 
+# ZeroGPU requires `spaces` to initialize before PyTorch/CUDA is imported.
+# Hugging Face installs this package in Spaces; keep local development optional.
+try:
+    import spaces  # noqa: F401
+except ImportError:
+    pass
+
 import gradio as gr
 
 from main import app as api_app
