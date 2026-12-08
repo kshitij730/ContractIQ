@@ -765,12 +765,17 @@ Best regards,
         return items
 
     def _generate_mock_outcome_simulation(self, risk_data: dict) -> dict:
-        top_clause = risk_data.get("risks", [{}])[0].get("finding", "Highest-risk clause needs clarification.")
-        risk_count = max(1, len(risk_data.get("risks", [])))
-        base_score = min(92, 35 + risk_count * 9)
+        risks = risk_data.get("risks") or []
+        top_clause = (
+            risks[0].get("finding", "Highest-risk clause needs clarification.")
+            if risks
+            else "No high-priority clause was flagged by the current checks."
+        )
+        risk_count = len(risks)
+        base_score = 0 if not risks else min(92, 35 + risk_count * 9)
         return {
             "overall_risk_score": base_score,
-            "go_no_go_recommendation": "REJECT" if base_score > 80 else "NEGOTIATE",
+            "go_no_go_recommendation": "NO CLEAR FLAGS" if not risks else "REJECT" if base_score > 80 else "NEGOTIATE",
             "highest_priority_clause_to_fix": top_clause,
             "scenarios": [
                 {
