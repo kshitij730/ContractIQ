@@ -95,8 +95,10 @@ async def analyze_contract(
         for insight in memory_insights:
             insight["similar_clauses_found"] = len(retrieved)
         outcome_simulation = llm_service.generate_outcome_simulation(risk_data, contract_text)
+        record_id = str(uuid.uuid4())
 
         analysis_result = AnalysisResult(
+            contract_id=record_id,
             score=risk_data["score"],
             risks=[RiskItem(**r) for r in risk_data["risks"]],
             legal_verdicts=[LegalVerdictItem(**v) for v in legal_verdicts],
@@ -110,7 +112,6 @@ async def analyze_contract(
             negotiation_email=negotiation_email,
         )
 
-        record_id = str(uuid.uuid4())
         record = ContractRecord(
             id=record_id,
             user_id=current_user.id,
@@ -155,10 +156,18 @@ async def chat_with_contract(
     retrieved = retrieve_memory(db, current_user.id, question, limit=4)
     analysis_context = payload.analysis.model_dump()
     analysis_context["retrieved_clauses"] = retrieved
+    contract_record = None
+    if payload.analysis.contract_id:
+        contract_record = db.query(ContractRecord).filter(
+            ContractRecord.id == payload.analysis.contract_id,
+            ContractRecord.user_id == current_user.id,
+        ).first()
+    analysis_context["contract_text"] = contract_record.extracted_text if contract_record else ""
     answer = llm_service.answer_contract_question(
         question=question,
         analysis=analysis_context,
         user_explanation=payload.user_explanation or "",
+        history=[turn.model_dump() for turn in payload.history[-10:]],
     )
     return ChatResponse(answer=answer)
 
@@ -175,8 +184,10 @@ def get_analysis_history(record_id: str, current_user: User = Depends(get_curren
     record = db.query(ContractRecord).filter(ContractRecord.id == record_id, ContractRecord.user_id == current_user.id).first()
     if not record:
         raise HTTPException(status_code=404, detail="Saved analysis not found.")
+    analysis = json.loads(record.analysis_json)
+    analysis.setdefault("contract_id", record.id)
     return {"id": record.id, "file_name": record.file_name, "created_at": record.created_at.isoformat() if record.created_at else None,
-            "analysis": json.loads(record.analysis_json)}
+            "analysis": analysis}
 
 
 @router.delete("/history/{record_id}", status_code=204)
@@ -219,4 +230,5 @@ async def download_report(
         media_type="application/pdf",
         filename=Path(pdf_path).name,
     )
+
 
