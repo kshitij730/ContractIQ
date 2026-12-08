@@ -3,6 +3,8 @@ const TOKEN_KEY = "contractiq_token";
 const GUEST_KEY = "contractiq_guest_id";
 let token = localStorage.getItem(TOKEN_KEY) || "";
 let currentAnalysis = null;
+let chatMessages = [];
+let chatPending = false;
 let historyItems = [];
 const comparisonSelection = new Set();
 
@@ -166,6 +168,8 @@ $("#review-form").addEventListener("submit", async (event) => {
 });
 
 function renderAnalysis(analysis, filename) {
+  chatMessages = [];
+  chatPending = false;
   const result = $("#results"); result.classList.remove("hidden");
   const risks = uniqueRisks(analysis.risks || []);
   const topRisk = risks[0];
@@ -183,13 +187,22 @@ function renderAnalysis(analysis, filename) {
       <article class="result-card negotiation-card"><div class="card-heading"><div><p class="eyebrow">READY TO ADAPT</p><h3>Negotiation draft</h3></div><button id="copy-draft" class="text-button" type="button">Copy draft</button></div><div id="negotiation-copy" class="negotiation-copy">${escapeHtml(negotiationDraft(risks))}</div></article>
       <article class="result-card insight-card"><div class="card-heading"><div><p class="eyebrow">YOUR CLAUSE MEMORY</p><h3>Related saved clauses</h3></div></div>${memories.length ? memories.map((item) => `<div class="risk"><strong>${escapeHtml(item.clause_type || "Related clause")} <span class="severity">${Number(item.similar_clauses_found ?? item.similar_cases_found) || 0} matches</span></strong><p>${escapeHtml(item.precedent_summary)}</p><p><b>Suggested change:</b> ${escapeHtml(item.recommended_modification)}</p></div>`).join("") : '<p>No similar clauses in your saved reviews yet. New reviews will build this private clause memory.</p>'}</article>
       <article class="result-card scenario-card"><div class="card-heading"><div><p class="eyebrow">LOOK AHEAD</p><h3>Outcome scenarios</h3></div></div>${scenarios.length ? scenarios.map((item) => `<div class="risk"><strong>${escapeHtml(item.scenario)} case <span class="severity">${Math.round((Number(item.dispute_probability) || 0) * 100)}% estimated chance</span></strong><p>${escapeHtml(item.key_trigger)} Prevention: ${escapeHtml(item.prevention)}</p></div>`).join("") : '<p>Scenario analysis is unavailable for this review.</p>'}</article>
-      <article class="result-card chat-card"><div class="card-heading"><div><p class="eyebrow">ASK A FOLLOW-UP</p><h3>Explore this contract</h3></div></div><p id="chat-answer" class="chat-answer">Ask a question about this review or related clauses in your library.</p><div class="chat-row"><input id="chat-question" placeholder="What should I negotiate first?" maxlength="600"><button id="chat-send" class="button button-dark">Ask</button></div></article>
+      <article class="result-card chat-card"><div class="chat-heading"><div><p class="eyebrow">CONTRACTIQ ASSISTANT</p><h3>Ask about this contract</h3><p class="chat-subtitle">Answers use this review and its contract clauses.</p></div><button id="chat-clear" class="text-button" type="button">New chat</button></div><div id="chat-messages" class="chat-messages" role="log" aria-live="polite" aria-label="Conversation"><div class="chat-message assistant"><span class="chat-avatar">C</span><p>Hi! I’ve got this contract review ready. Ask about a specific clause, finding, or what to do next.</p></div></div><div id="chat-suggestions" class="chat-suggestions"><button type="button" data-chat-prompt="What should I negotiate first, and why?">What should I negotiate first?</button><button type="button" data-chat-prompt="Explain the highest priority finding in plain English.">Explain the top finding</button><button type="button" data-chat-prompt="What does this agreement say about payment timing?">Ask about payment</button></div><form id="chat-form" class="chat-composer"><label class="sr-only" for="chat-question">Ask a question about this contract</label><textarea id="chat-question" rows="1" placeholder="Ask anything about this contract…" maxlength="1200" required></textarea><button id="chat-send" class="chat-send" type="submit" aria-label="Send question">↑</button><small>ContractIQ can make mistakes. Verify important terms against the document.</small></form></article>
     </div>`;
   $("#new-review").addEventListener("click", () => { $("#review-form").reset(); $("#file-label").textContent = "Choose a file or drop it here"; $("#file-status").textContent = ""; result.classList.add("hidden"); $("#review").scrollIntoView({ behavior: "smooth" }); });
   $("#report-button").addEventListener("click", downloadReport);
   $("#copy-draft").addEventListener("click", async () => { try { await navigator.clipboard.writeText(negotiationDraft(risks)); toast("Negotiation draft copied."); } catch { toast("Could not copy the draft in this browser."); } });
-  $("#chat-send").addEventListener("click", askQuestion);
-  $("#chat-question").addEventListener("keydown", (event) => { if (event.key === "Enter") askQuestion(); });
+  $("#chat-form").addEventListener("submit", askQuestion);
+  $("#chat-clear").addEventListener("click", () => { chatMessages = []; chatPending = false; renderChatMessages(); $("#chat-question").focus(); });
+  $("#chat-suggestions").addEventListener("click", (event) => {
+    const prompt = event.target.closest("[data-chat-prompt]")?.dataset.chatPrompt;
+    if (!prompt) return;
+    $("#chat-question").value = prompt;
+    $("#chat-form").requestSubmit();
+  });
+  $("#chat-question").addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); $("#chat-form").requestSubmit(); }
+  });
 }
 
 async function downloadReport() {
@@ -203,43 +216,38 @@ async function downloadReport() {
   } catch (error) { toast(error.message); }
 }
 
-async function askQuestion() {
+function renderChatMessages() {
+  const transcript = $("#chat-messages");
+  if (!transcript) return;
+  const messages = chatMessages.map((message) => `<div class="chat-message ${message.role === "user" ? "user" : "assistant"}"><span class="chat-avatar">${message.role === "user" ? "You" : "C"}</span><p>${escapeHtml(cleanPlainText(message.content))}</p></div>`).join("");
+  const typing = chatPending ? '<div class="chat-message assistant typing"><span class="chat-avatar">C</span><p><i></i><i></i><i></i><span class="sr-only">Thinking</span></p></div>' : "";
+  transcript.innerHTML = `${messages}${typing}`;
+  transcript.scrollTop = transcript.scrollHeight;
+  $("#chat-suggestions")?.classList.toggle("hidden", chatMessages.length > 0);
+}
+
+async function askQuestion(event) {
+  event?.preventDefault();
   const question = $("#chat-question").value.trim();
-  const output = $("#chat-answer");
-  if (!question) { output.textContent = "Type a question first, such as “What should I negotiate first?”"; $("#chat-question").focus(); return; }
-  if (!currentAnalysis) { output.textContent = "Open or complete a contract review before asking a follow-up."; return; }
-  output.textContent = "Looking through your review and clause library…";
+  if (!question || chatPending) return;
+  if (!currentAnalysis) { toast("Open or complete a contract review before asking a follow-up."); return; }
+  const previousMessages = chatMessages.slice(-10).map(({ role, content }) => ({ role, content }));
+  chatMessages.push({ role: "user", content: question });
+  $("#chat-question").value = "";
+  chatPending = true;
+  renderChatMessages();
   const button = $("#chat-send"); button.disabled = true;
   try {
     await ensureSession();
-    const answer = await api("/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question, analysis: currentAnalysis, user_explanation: currentAnalysis.user_expectations || $("#expectations").value }) });
-    output.textContent = cleanPlainText(answer.answer || "The assistant returned an empty answer. Please try asking another way.");
+    const answer = await api("/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question, history: previousMessages, analysis: currentAnalysis, user_explanation: currentAnalysis.user_expectations || $("#expectations").value }) });
+    chatMessages.push({ role: "assistant", content: answer.answer || "I couldn't form an answer from the contract. Try asking about a specific clause." });
   } catch (error) {
-    if (error.status === 404 || !Number.isInteger(error.status)) output.textContent = localFollowupAnswer(question, currentAnalysis);
-    else output.textContent = error.message;
+    const hint = error.status === 404
+      ? " The connected backend may not have the latest chat endpoint yet; deploy the latest backend files to Hugging Face."
+      : " Check that the backend is available and try again.";
+    chatMessages.push({ role: "assistant", content: `I couldn't reach the contract chat service. ${error.message}${hint}` });
   }
-  finally { button.disabled = false; }
-}
-
-function localFollowupAnswer(question, analysis) {
-  const risks = uniqueRisks(analysis.risks || []);
-  const q = question.toLowerCase();
-  const keywords = {
-    "payment terms": /payment|invoice|net\s*\d+|cash flow|fee|deduct/,
-    termination: /terminat|notice|cancel|end the agreement|exit/,
-    liability: /liabilit|indemn|damages|cap|lawsuit|sue/,
-    "intellectual property": /intellectual property|\bip\b|copyright|ownership|source code|tools|templates/,
-  };
-  const matches = risks.filter((risk) => {
-    const category = String(risk.category || "").toLowerCase();
-    const matcher = Object.entries(keywords).find(([name]) => category.includes(name));
-    return matcher && matcher[1].test(q);
-  });
-  const selected = matches.length ? matches.slice(0, 2) : risks.slice(0, 2);
-  const intro = "This answer uses the saved review because the live chat service is unavailable right now.";
-  if (!selected.length) return `${intro}\n\nThis review did not flag a specific concern. Check that the scope, payment, termination, and ownership terms match your priorities. For broader clause questions, sync the latest backend to Hugging Face.`;
-  const findings = selected.map((risk) => `${risk.category} (${risk.severity}): ${risk.finding}\nWhy it matters: ${riskWhy(risk)}\nSuggested change: ${negotiationAsk(risk)}`).join("\n\n");
-  return `${intro}\n\n${findings}\n\nFor detailed AI follow-ups and saved-clause retrieval, the Hugging Face Space needs the latest backend deployment.`;
+  finally { chatPending = false; button.disabled = false; renderChatMessages(); }
 }
 
 $("#search-form").addEventListener("submit", async (event) => {
