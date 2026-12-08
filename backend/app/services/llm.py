@@ -1,5 +1,5 @@
-Warning: truncated output (original token count: 11060)
-Total output lines: 875
+Warning: truncated output (original token count: 11077)
+Total output lines: 881
 
 import json
 import re
@@ -471,17 +471,22 @@ Contract text:
     def _parse_clause_debates(self, content: str) -> list[dict]:
         parsed = self._parse_json_payload(content, expect_list=True)
         items = []
+
         for item in parsed:
             if not isinstance(item, dict):
                 continue
+
             items.append({
                 "clause": str(item.get("clause", "")).strip() or "Clause text unavailable",
                 "agent_a_argument": str(item.get("agent_a_argument", "")).strip() or "No favorable interpretation identified.",
-                "…60 tokens truncated…self._coerce_string_list(item.get("disputed_interpretations")),
-                "risk_score": self._coerce_score(item.get("risk_score", 50)),
+             …77 tokens truncated…                "risk_score": self._coerce_score(item.get("risk_score", 50)),
                 "verdict": self._normalize_verdict(item.get("verdict")),
-                "negotiation_leverage": str(item.get("negotiation_leverage", "")).strip() or "Seek clarifying language and better risk allocation.",
+                "negotiation_leverage": (
+                    str(item.get("negotiation_leverage", "")).strip()
+                    or "Seek clarifying language and better risk allocation."
+                ),
             })
+
         return items[:8]
 
     def _parse_memory_insights(self, content: str, clause: str) -> dict | None:
